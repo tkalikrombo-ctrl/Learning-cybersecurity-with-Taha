@@ -667,6 +667,65 @@ const lessonExpansions = {
   }
 };
 
+const lessonPracticeGuides = {
+  foundations: {
+    terms: [["نظام التشغيل", "البرنامج الذي ينظم استخدام الجهاز والملفات والحسابات."], ["ذاكرة RAM", "مساحة عمل مؤقتة يستخدمها الجهاز أثناء تشغيل البرامج."], ["التخزين", "مكان حفظ الملفات على المدى الطويل بعد إغلاق الجهاز."]],
+    environment: "خريطة مكتوبة على ورقة أو داخل تطبيق تدريب محلي: جهاز افتراضي، نظام تشغيل خيالي، ومجلدات تدريب باسم docs وprojects وbackups.",
+    steps: ["اقرأ هدف الدرس وحدد المعلومة التي تريد إثباتها.", "كوّن مثالًا خياليًا على الورقة أو في المحاكي المحلي.", "ربط كل عنصر بالمصطلح الصحيح دون استخدام بيانات شخصية.", "قارن النتيجة بتعريف الدرس، وسجّل ما الذي نفهمته وما الذي يحتاج مراجعة.", "أنشئ مخرجًا نصيًا قصيرًا يوضح الفكرة والقرار الدفاعي."]
+  },
+  linux: {
+    terms: [["المسار", "مكان مجلد أو ملف داخل شجرة الملفات."], ["الصلاحية", "إذن القراءة أو الكتابة أو التنفيذ لمستخدم أو مجموعة."], ["السجل", "تسجيل زمني لأحداث داخل جهاز أو تطبيق."]],
+    environment: "محاكي الطرفية المدمج في الموقع، فقط مع ملفات ومجلدات وهمية. لا يتصل بجهازك الحقيقي.",
+    steps: ["اكتب help وتعرف على الأوامر المتاحة.", "ابدأ بـ pwd وls لتعرف موقعك والمجلدات.", "انتقل لمجلد تدريب ظاهر باستخدام cd، واقرأ النتيجة قبل أي تعديل.", "نفّذ أمر عرض أو بحث على العينة التدريبية، ولا تستخدم الأمر على ملف أصلي.", "دوّن الأمر، المدخل، النتيجة، وإيه الخطوة الآمنة التالية."]
+  },
+  defense: {
+    terms: [["عنوان IP", "معرّف واجهة شبكة رقمية."], ["DNS", "دليل يربط اسم النطاق بعنوان شبكة."], ["المنفذ", "رقم يحدد خدمة على جهاز أو خادم."]],
+    environment: "مخطط شبكي وآيبيهات ونطاقات وهمية، مثل training.local و10.20.30.0/24، من غير فحص أي شبكة خارجية.",
+    steps: ["ارسم المصدر والوجهة والخدمة المطلوبة.", "رتب الدليل بالترتيب: الاسم، DNS، IP، المنفذ، ثم رد التطبيق.", "افحص الإعدادات الموجودة في المخطط فقط.", "افصل حقيقة الاتصال عن فرضية السبب.", "سجّل النتيجة والتذكرة أو نقطة التصعيد المناسبة."]
+  },
+  programming: {
+    terms: [["المتغير", "اسم لقيمة يستطيع البرنامج استخدامها."], ["الشرط", "قاعدة تختار مسارًا بحسب صح أو خطأ."], ["الدالة", "كتلة لها اسم ومدخلات وناتج واضح."]],
+    environment: "محرر صفحة الأدوات أو Python محلي جديد بملفات غير حساسة؛ تُستخدم قيم خيالية فقط.",
+    steps: ["حدّد المدخلات بأنواعها وقيمها الوهمية.", "اكتب النتيجة المتوقعة قبل تشغيل الكود.", "نفّذ المثال على حالة عادية وحالة حدية.", "قارن النتيجة المتوقعة بالفعلي وتحقق من نوع القيم.", "اكتب مخرجًا واحدًا واضحًا من غير طباعة بيانات شخصية."]
+  },
+  security: {
+    terms: [["السرية", "منع الاطلاع غير المصرح على المعلومات."], ["السلامة", "منع التعديل أو التلف غير المصرح."], ["التوافر", "إتاحة الخدمة والبيانات للمستخدم المصرح له."]],
+    environment: "حسابات وكلمات سر وملفات وعينات رسائل خيالية؛ لا تستخدم كلمات سر حقيقية أو رموز MFA فعلية.",
+    steps: ["عرف الأصل وما القيمة التي يمكن أن تتأثر.", "رتب التهديد والاحتمال والأثر على ورقة تدريب.", "اختر ضابطًا وقائيًا واضحًا وحدد مالكه.", "تحقق من طريقة الاسترداد وخطة النسخ الاحتياطي.", "اكتب قرارك ومخاطر المتبقية من غير تفاصيل سرية."]
+  },
+  web: {
+    terms: [["التحقق", "فحص المدخل من الشكل والطول والقيمة والقواعد."], ["الجلسة", "حالة دخول مؤقتة تربط المتصفح بحساب أو هوية."], ["التفويض", "التحقق من إيه المسموح للمستخدم يعمله على مورد معين."]],
+    environment: "تطبيق محلي تملكه أو بيئة مختبر معطاة لك بالإذن فقط، مع بيانات وهمية وعلامة TRAINING.",
+    steps: ["اقرأ مسار الطلب من المتصفح إلى الخادم وقاعدة البيانات.", "عرّف المدخلات ومكان حفظها وعرضها.", "راجع التحقق والتفويض والصلاحيات على الخادم.", "جرّب حالة عادية وحالة غير متوقعة بالبيانات الوهمية.", "وثّق الأثر والملاحظة والإصلاح المقتَرَح من غير فحص خدمات حية."]
+  },
+  response: {
+    terms: [["السجل", "توثيق حدث بوقت ومصدر ونتيجة."], ["التنبيه", "إشارة آلية أو بشرية تحتاج فرزًا والتحقق."], ["الأدلة", "معلومات محفوظة تدعم قرارًا والتحليل دون تغيير المصدر."]],
+    environment: "ملفات سجل، تنبيهات، وأزمنة وهمية مرفقة بالمختبر. لا توجد أنظمة أو حسابات حقيقية.",
+    steps: ["حدّد نافذة الوقت ونوع الحدث المطلوب.", "رتب السطور حسب الوقت وحافظ على معرّف السجل.", "افصل المؤكد من الافتراض والمعلومة الناقصة.", "اربط السجل بتنبيه أو بلاغ واحد فقط.", "اكتب أول قرار مناسب، المبرر، والخطوة التالية للتصعيد."]
+  },
+  capstone: {
+    terms: [["النطاق", "الأنظمة والمهام والحدود المصرح بمراجعتها."], ["خط زمني", "ترتيب الأحداث بالأوقات والمصادر."], ["مخرج المشروع", "قرار أو تقرير أو خطة قابلة للمراجعة."]],
+    environment: "سيناريو دفاعي كامل ببيانات مصطنعة وشركة وخدمات تدريبية غير حقيقية.",
+    steps: ["اكتب النطاق والهدف وقاعدة السلامة للمهمة.", "ارسم تدفق البيانات والأحداث والأدوار.", "حلل الأدلة الوهمية بفصل الحقيقة والاستنتاج.", "اتخذ قرارًا دفاعيًا ضمن صلاحيات السيناريو.", "أنتج تقريرًا يتضمن المخرج، التحقق، والمتابعة."]
+  }
+};
+
+function renderLessonWorkbook(path, lesson, id, expansion, guide, scenario) {
+  const practice = lessonPracticeGuides[path.id];
+  if (!practice) return "";
+  return `<section class="lesson-workbook" aria-labelledby="workbook-${id}">
+    <div class="lesson-workbook-heading"><div><span class="eyebrow">طريقة التطبيق العملية</span><h4 id="workbook-${id}">نفّذ الدرس من الصفر في بيئة محاكاة</h4></div><span class="tag">تدريب غير حقيقي وآمن</span></div>
+    <div class="lesson-workbook-grid">
+      <article><strong>المصطلحات قبل الاستخدام</strong><dl>${practice.terms.map(([term, definition]) => `<div><dt>${escapeHtml(term)}</dt><dd>${escapeHtml(definition)}</dd></div>`).join("")}</dl></article>
+      <article><strong>البيئة والبيانات</strong><p>${escapeHtml(practice.environment)}</p><p class="workbook-data"><b>بيانات المثال:</b> ${escapeHtml(scenario.deliverable)}</p></article>
+      <article><strong>خطوات التنفيذ</strong><ol>${practice.steps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol></article>
+      <article><strong>طريقة التحقق</strong><p>بعد الخطوات، تحقق أن النتيجة تذكر المصطلح الصحيح، وتناسب السبب والتطبيق، وتفصل النتيجة المؤكدة عن الافتراض. راجع سؤال الدرس واستخدم الدليل التالي: <b>${escapeHtml(expansion.coreIdea)}</b></p></article>
+      <article><strong>الأخطاء المتوقعة وكيفية التعامل معها</strong><ul><li>الناتج مش واضح؟ راجع المدخلات والمصطلحات وتأكد إنك ما استخدمتش بيانات شخصية.</li><li>ظهرت نتيجة مخالفة للتوقع؟ توقف، دوّن الإجراء الذي حدث قبل الخطأ، ثم أعد الحالة من البداية.</li><li>مفيش نص واضح؟ استخدم المثال العملي: ${escapeHtml(expansion.example)}</li></ul></article>
+      <article class="workbook-safety"><strong>قاعدة السلامة</strong><p>${escapeHtml(expansion.watchOut)} لا تختبر خدمات أو أجهزة حقيقية، ولا تتجاوز نطاقًا أو صلاحيات لم تُمنح لك كتابةً.</p></article>
+    </div>
+  </section>`;
+}
+
 const diagramIcons = {
   computer: '<rect x="7" y="9" width="26" height="19" rx="3"/><path d="M15 34h10M20 28v6"/>',
   chip: '<rect x="11" y="11" width="18" height="18" rx="3"/><path d="M16 16h8v8h-8zM20 5v6M20 29v6M5 20h6M29 20h6"/>',
@@ -1161,7 +1220,7 @@ function lessonCard(path, lesson, index) {
   return `<article class="lesson-card ${done ? "completed" : ""} ${expanded ? "expanded" : ""}" id="lesson-${id}">
     <div class="path-top"><div><span class="eyebrow">الدرس رقم ${index + 1}${lesson.difficulty ? ` · ${escapeHtml(lesson.difficulty)}` : ""}</span><h3>${escapeHtml(lesson.title)} ${done ? '<span class="badge">خلص ✓</span>' : ""}</h3></div><button class="button small ghost" data-toggle-lesson="${id}" aria-expanded="${expanded}">${expanded ? "اقفل الدرس" : "افتح الدرس"}</button></div>
     <p>${escapeHtml(lesson.objective)}</p>
-    <div class="lesson-detail"><div class="lesson-copy"><p>${lesson.body}</p></div>${renderLessonCoach(expansion)}<section class="lesson-explainer"><h4>شرح أعمق</h4><p>${escapeHtml(guide.explanation)}</p></section>${renderLessonBreakdown(expansion)}${renderLessonVisual(guide)}<section class="lesson-scenario"><div><span class="eyebrow">مهمة شغل (محاكاة)</span><p>${escapeHtml(scenario.situation)}</p></div><div><strong>خطوات التنفيذ</strong><p>${escapeHtml(scenario.response)}</p></div><div class="lesson-deliverable"><strong>مخرج الشغل المطلوب</strong><p>${escapeHtml(scenario.deliverable)}</p></div></section><div class="lesson-exercise"><strong>تطبيق عملي آمن</strong><p>${escapeHtml(lesson.exercise)}</p></div><div class="panel lesson-check"><strong>اختبر نفسك:</strong><p>${escapeHtml(lesson.question)}</p><div data-quiz="${id}">${lesson.options.map((option, optIndex) => `<button class="quiz-option" data-answer="${optIndex}" data-lesson="${id}">${escapeHtml(option)}</button>`).join("")}</div><div class="feedback" id="feedback-${id}" aria-live="polite"></div><button class="button small primary" data-complete="${id}" ${done ? "disabled" : ""}>${done ? "الدرس خلص ✓" : "علّم الدرس إنه خلص"}</button></div></div>
+    <div class="lesson-detail"><div class="lesson-copy"><p>${lesson.body}</p></div>${renderLessonCoach(expansion)}<section class="lesson-explainer"><h4>شرح أعمق</h4><p>${escapeHtml(guide.explanation)}</p></section>${renderLessonBreakdown(expansion)}${renderLessonVisual(guide)}${renderLessonWorkbook(path, lesson, id, expansion, guide, scenario)}<section class="lesson-scenario"><div><span class="eyebrow">مهمة شغل (محاكاة)</span><p>${escapeHtml(scenario.situation)}</p></div><div><strong>خطوات السيناريو</strong><p>${escapeHtml(scenario.response)}</p></div><div class="lesson-deliverable"><strong>مخرج الشغل المطلوب</strong><p>${escapeHtml(scenario.deliverable)}</p></div></section><div class="lesson-exercise"><strong>تطبيق عملي آمن</strong><p>${escapeHtml(lesson.exercise)}</p></div><div class="panel lesson-check"><strong>اختبر نفسك:</strong><p>${escapeHtml(lesson.question)}</p><div data-quiz="${id}">${lesson.options.map((option, optIndex) => `<button class="quiz-option" data-answer="${optIndex}" data-lesson="${id}">${escapeHtml(option)}</button>`).join("")}</div><div class="feedback" id="feedback-${id}" aria-live="polite"></div><button class="button small primary" data-complete="${id}" ${done ? "disabled" : ""}>${done ? "الدرس خلص ✓" : "علّم الدرس إنه خلص"}</button></div></div>
   </article>`;
 }
 function renderTerminal() {
@@ -1169,7 +1228,7 @@ function renderTerminal() {
   return `<aside class="panel"><span class="eyebrow">تدريب آمن</span><h2>طرفية لينكس للتجربة</h2><p class="muted">دي محاكاة جوه الموقع؛ مش بتنفّذ أوامر على جهازك الحقيقي.</p><div class="terminal"><div class="terminal-bar" aria-hidden="true"><i></i><i></i><i></i></div><div class="terminal-output" id="terminal-output" aria-live="polite"><div>أهلًا بيك! اكتب <b>help</b> عشان تشوف الأوامر المتاحة.</div></div><form class="terminal-form" id="terminal-form"><span id="terminal-prompt">taha@safe-lab:~$</span><input id="terminal-input" aria-label="اكتب أمر للمحاكي" autocomplete="off" spellcheck="false"><button class="button small" type="submit">جرّب</button></form></div><p class="terminal-hint">الأوامر المتاحة: pwd, ls, cd, cat, mkdir, touch, cp, mv, grep, find, chmod, ps, clear, help</p></aside>`;
 }
 function renderLabs() {
-  return `<div class="eyebrow">تدريب آمن ومفيهوش مخاطرة</div><h1>جرّب بنفسك</h1><p class="subheading">حلّل بيانات وهمية، واختار التفسير الأقرب، واستعين بالتلميح لو احتجت. مفيش أي اتصال أو تجربة على أنظمة حقيقية.</p><div class="notice" style="margin-bottom:1.2rem"><span>ⓘ</span><p>ما تختبرش أنظمة غيرك من غير إذن صريح. التدريبات دي محاكاة ومش بتبعت بيانات للإنترنت.</p></div>${renderSocCase()}${renderPhishingLab()}<div class="lab-grid">${labs.map(lab => {
+  return `<div class="eyebrow">تدريب آمن ومفيهوش مخاطرة</div><h1>جرّب بنفسك</h1><p class="subheading">حلّل بيانات وهمية، واختار التفسير الأقرب، واستعين بالتلميح لو احتجت. مفيش أي اتصال أو تجربة على أنظمة حقيقية.</p><div class="notice" style="margin-bottom:1.2rem"><span>ⓘ</span><p>ما تختبرش أنظمة غيرك من غير إذن صريح. التدريبات دي محاكاة ومش بتبعت بيانات للإنترنت.</p></div>${renderSocCase()}${renderPhishingLab()}${renderNetworkTopologyLab()}${renderLogTimelineLab()}${renderSafeWebLab()}<div class="lab-grid">${labs.map(lab => {
     const done = state.labs.includes(lab.id);
     return `<article class="lab-card"><div class="path-top"><span class="path-icon">⌁</span><span class="badge">${done ? "مكتمل ✓" : lab.level}</span></div><h2 style="margin-top:.8rem">${lab.title}</h2><p>${lab.description}</p><div class="lab-data">${escapeHtml(lab.data)}</div><h3 style="margin-top:1rem">${lab.question}</h3><div data-lab="${lab.id}">${lab.options.map((option, i) => `<button class="choice-button" data-lab-id="${lab.id}" data-choice="${i}">${option}</button>`).join("")}</div><div class="feedback" id="lab-feedback-${lab.id}" aria-live="polite"></div><div class="lesson-actions"><button class="button small ghost" data-hint="${lab.id}">تلميح</button><button class="button small ghost" data-solution="${lab.id}">إظهار التفسير</button></div></article>`;
   }).join("")}</div>`;
@@ -1190,6 +1249,62 @@ function renderSocCase() {
       <article class="soc-decision-card"><span class="eyebrow">${step.phase}</span><h3>${step.question}</h3><div class="soc-actions">${step.options.map((option, index) => `<button class="soc-action" data-soc-choice="${index}"><span class="soc-action-key">${["A", "B", "C"][index]}</span><span>${option}</span><b aria-hidden="true">←</b></button>`).join("")}</div><div class="soc-feedback ${scenario.feedback.includes("مظبوط") || scenario.feedback.includes("عاش") || scenario.feedback.includes("ممتاز") ? "good" : ""}" aria-live="polite">${escapeHtml(scenario.feedback || "اختار الإجراء اللي شايفه صح؛ الاختيار الغلط مش هيضر أي نظام، هيوضحلك بس إيه مخاطره.")}</div><div class="soc-footnote">محاكاة تعليمية محلية — لا يوجد اتصال بشبكة أو حساب حقيقي.</div></article>
     </div>`}
     <div class="soc-safety"><span>🔒</span><p><strong>نطاق آمن:</strong> الشركة والحسابات والسجلات كلها وهمية، ومفيش أدوات فحص أو أوامر بتشتغل على أنظمة حقيقية.</p></div>
+  </section>`;
+}
+function renderNetworkTopologyLab() {
+  return `<section class="network-lab" aria-labelledby="network-lab-title">
+    <div class="simulation-heading"><div><span class="eyebrow">محاكاة شبكات مباشرة</span><h2 id="network-lab-title">اتبع رحلة طلب ويب مصطنع</h2><p>اضغط على كل طبقة لمعرفة إيه اللي حصل قبل ما يصل التطبيق.</p></div><span class="tag">مفيش اتصال حقيقي</span></div>
+    <div class="network-topology" aria-label="مخطط شبكة تدريبية">
+      <button class="network-node" data-network-step="device" aria-pressed="true"><span class="network-node-icon" aria-hidden="true">▣</span><strong>جهاز المتعلم</strong><small>10.20.30.8</small></button>
+      <span class="network-arrow" aria-hidden="true">←</span>
+      <button class="network-node" data-network-step="dns"><span class="network-node-icon" aria-hidden="true">◎</span><strong>DNS تدريبي</strong><small>course.test</small></button>
+      <span class="network-arrow" aria-hidden="true">←</span>
+      <button class="network-node" data-network-step="firewall"><span class="network-node-icon" aria-hidden="true">▥</span><strong>جدار ناري</strong><small>اسمح بـ 443 فقط</small></button>
+      <span class="network-arrow" aria-hidden="true">←</span>
+      <button class="network-node" data-network-step="server"><span class="network-node-icon" aria-hidden="true">▤</span><strong>خادم وهمي</strong><small>10.20.40.9</small></button>
+    </div>
+    <div class="network-explanation" id="network-explanation" aria-live="polite">
+      <span class="eyebrow">الطبقة الحالية</span>
+      <h3>جهاز المتعلم يبدأ الطلب</h3>
+      <p>المتصفح عنده اسم <bdi dir="ltr">course.test</bdi> ويريد صفحة تدريبية عبر HTTPS. ما بيحصلش إرسال فعلي للخارج.</p>
+    </div>
+  </section>`;
+}
+function renderLogTimelineLab() {
+  const events = [
+    { time: "09:02", type: "success", label: "تسجيل دخول ناجح", source: "learner@training.test", detail: "الجلسة بدأت من جهاز معرّف في العينة." },
+    { time: "09:05", type: "failed", label: "محاولة دخول فاشلة", source: "unknown@training.test", detail: "الاسم غير موجود في بيانات التدريب." },
+    { time: "09:07", type: "failed", label: "محاولة دخول فاشلة", source: "unknown@training.test", detail: "محاولة ثانية من عنوان تدريبي غير صحيح." },
+    { time: "09:10", type: "alert", label: "تنبيه مراجعة", source: "SOC-TRAIN-04", detail: "النظام طلب من المحلل فحص السياق، مش تأكيد اختراق." }
+  ];
+  return `<section class="log-lab" aria-labelledby="log-lab-title">
+    <div class="simulation-heading"><div><span class="eyebrow">محاكاة تحليل السجلات</span><h2 id="log-lab-title">رتب الأحداث وافصل القرينة عن النتيجة</h2><p>اعمل تصفية للسجل الخيالي، وابحث عن التوقيت والترتيب والمصدر والنتيجة.</p></div><span class="tag">بيانات تدريبية فقط</span></div>
+    <div class="log-toolbar" aria-label="تصفية السجل">
+      <button class="log-filter active" data-log-filter="all">كل الأحداث</button>
+      <button class="log-filter" data-log-filter="failed">فاشل فقط</button>
+      <button class="log-filter" data-log-filter="success">نجاح فقط</button>
+      <button class="log-filter" data-log-filter="alert">تنبيهات فقط</button>
+    </div>
+    <div class="log-timeline" id="log-timeline">${events.map((event, index) => `<article class="log-event" data-log-type="${event.type}">
+      <div class="log-time">${escapeHtml(event.time)}</div><div class="log-marker ${event.type}" aria-hidden="true">${index + 1}</div>
+      <div class="log-event-copy"><strong>${escapeHtml(event.label)}</strong><small dir="ltr">${escapeHtml(event.source)}</small><p>${escapeHtml(event.detail)}</p></div>
+    </article>`).join("")}</div>
+  </section>`;
+}
+function renderSafeWebLab() {
+  return `<section class="web-lab" aria-labelledby="web-lab-title">
+    <div class="simulation-heading"><div><span class="eyebrow">محاكاة تطبيق ويب آمن</span><h2 id="web-lab-title">جرّب نموذجًا يتحقق قبل العرض</h2><p>اكتب بيانات وهمية قصيرة، وشوف الفرق بين الإدخال الناجح والبيانات المرفوضة.</p></div><span class="tag">معالجة داخل المتصفح فقط</span></div>
+    <div class="safe-web-window">
+      <header><span class="safe-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span><bdi dir="ltr">https://training.local/account</bdi></header>
+      <div class="safe-web-content">
+        <div class="safe-web-form"><strong>نموذج مراجعة تدريبي</strong>
+          <label>الاسم الوهمي<input id="safe-web-name" maxlength="24" placeholder="مثال: Learner" autocomplete="off"></label>
+          <label>رسالة مختبرة<textarea id="safe-web-message" maxlength="120" rows="3" placeholder="اكتب نصًا تدريبيًا فقط"></textarea></label>
+          <button class="button primary small" type="button" data-safe-web-submit>تحقق واعرض بأمان</button>
+        </div>
+        <aside class="safe-web-result" id="safe-web-result" aria-live="polite"><span class="eyebrow">معاينة النتيجة</span><p>أدخل اسمًا ورسالة، ولا تستخدم معلومات شخصية حقيقية.</p></aside>
+      </div>
+    </div>
   </section>`;
 }
 function renderPhishingLab() {
@@ -1280,6 +1395,60 @@ function renderAchievements() {
   return `<div class="eyebrow">كل خطوة تستحق التقدير</div><h1>إنجازاتك</h1><p class="subheading">تُمنح الشارات تلقائيًا عند إكمال الأنشطة. استمر بالتعلّم وفق وتيرتك.</p><div class="stats-grid"><div class="stat-card"><strong>${completedCount()}</strong><span>درس مكتمل</span></div><div class="stat-card"><strong>${state.labs.length}</strong><span>مختبر مكتمل</span></div><div class="stat-card"><strong>${badges.filter(b => b.earned).length}</strong><span>شارات محققة</span></div><div class="stat-card"><strong>${Math.round(completedCount() / totalLessons() * 100)}%</strong><span>تقدم المسارات</span></div></div><div class="achievement-grid">${badges.map(b => `<article class="achievement ${b.earned ? "earned" : ""}"><span class="achievement-icon">${b.icon}</span><h3>${b.title} ${b.earned ? "✓" : ""}</h3><p class="muted">${b.description}</p><span class="tag">${b.earned ? "تم الإنجاز" : "لم تُفتح بعد"}</span></article>`).join("")}</div><div class="panel" style="margin-top:1.2rem"><h2>نتائج الاختبارات</h2>${Object.keys(state.scores).length ? `<ul>${Object.entries(state.scores).map(([id, score]) => `<li>${escapeHtml(allLessons().find(item => item.id === id)?.title || id)}: ${score ? "إجابة صحيحة ✓" : "أعد المحاولة"}</li>`).join("")}</ul>` : `<p class="muted">لم تُسجل إجابات بعد. افتح درسًا وجرّب الاختبار القصير.</p>`}</div>`;
 }
 function bindViewEvents() {
+  document.querySelectorAll("[data-network-step]").forEach(button => button.addEventListener("click", () => {
+    const details = {
+      device: ["جهاز المتعلم يبدأ الطلب", "المتصفح عنده اسم course.test ويريد صفحة تدريبية عبر HTTPS. ما بيحصلش إرسال فعلي للخارج."],
+      dns: ["DNS يترجم الاسم الوهمي", "يتم ربط course.test بعنوان شبكة تدريبي مثل 10.20.40.9 في المخطط فقط."],
+      firewall: ["الجدار الناري يراجع القاعدة", "القاعدة تسمح بخدمة HTTPS 443 داخل النطاق الوهمي وتسجل قرار السماح أو المنع."],
+      server: ["الخادم الوهمي يرد بنتيجة آمنة", "الخادم يعرض صفحة TRAINING فقط. لا توجد خدمة حقيقية أو بيانات مستخدم."]
+    };
+    const selected = button.dataset.networkStep;
+    document.querySelectorAll("[data-network-step]").forEach(node => node.setAttribute("aria-pressed", String(node === button)));
+    const panel = document.getElementById("network-explanation");
+    if (panel) panel.innerHTML = `<span class="eyebrow">الطبقة الحالية</span><h3>${details[selected][0]}</h3><p>${details[selected][1]}</p>`;
+    if (selected === "server" && !state.labs.includes("network-sim")) {
+      state.labs.push("network-sim");
+      saveState();
+      notify("كملت محاكاة الشبكة!");
+    }
+  }));
+  document.querySelectorAll("[data-log-filter]").forEach(button => button.addEventListener("click", () => {
+    const filter = button.dataset.logFilter;
+    document.querySelectorAll("[data-log-filter]").forEach(item => item.classList.toggle("active", item === button));
+    document.querySelectorAll("[data-log-type]").forEach(event => {
+      event.hidden = filter !== "all" && event.dataset.logType !== filter;
+    });
+    if (filter !== "all" && !state.labs.includes("log-sim")) {
+      state.labs.push("log-sim");
+      saveState();
+      notify("كملت محاكاة تصفية السجلات!");
+    }
+  }));
+  document.querySelectorAll("[data-safe-web-submit]").forEach(button => button.addEventListener("click", () => {
+    const nameInput = document.getElementById("safe-web-name");
+    const messageInput = document.getElementById("safe-web-message");
+    const result = document.getElementById("safe-web-result");
+    if (!nameInput || !messageInput || !result) return;
+    const name = nameInput.value.trim();
+    const message = messageInput.value.trim();
+    if (!name || !message) {
+      result.innerHTML = `<span class="eyebrow">التحقق رافض المدخل</span><p>اكتب اسمًا ورسالة وهميين قبل الإرسال.</p>`;
+      result.className = "safe-web-result rejected";
+      return;
+    }
+    if (name.length > 24 || message.length > 120) {
+      result.innerHTML = `<span class="eyebrow">التحقق رافض الحجم</span><p>قلل طول الاسم والرسالة لحدود النموذج.</p>`;
+      result.className = "safe-web-result rejected";
+      return;
+    }
+    result.innerHTML = `<span class="eyebrow">تم التحقق محليًا</span><p><strong>الاسم:</strong> ${escapeHtml(name)}</p><p><strong>الرسالة:</strong> ${escapeHtml(message)}</p><small>الرسالة عرضت كنص داخل المتصفح فقط؛ ما اتبعتش لأي خادم.</small>`;
+    result.className = "safe-web-result accepted";
+    if (!state.labs.includes("web-sim")) {
+      state.labs.push("web-sim");
+      saveState();
+      notify("كملت محاكاة نموذج الويب الآمن!");
+    }
+  }));
   document.querySelectorAll("[data-ethics-agreement]").forEach(input => input.addEventListener("change", () => {
     const acceptButton = document.querySelector("[data-ethics-accept]");
     if (acceptButton) acceptButton.disabled = !input.checked;

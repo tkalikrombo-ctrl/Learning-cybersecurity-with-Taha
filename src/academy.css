@@ -191,6 +191,28 @@
 .google-button { width: 100%; color: #17212b !important; background: #fff; border-color: #d7dce0; }
 .google-button:hover:not(:disabled) { background: #f3f5f6; transform: translateY(-1px); }
 .google-mark { width: 19px; height: 19px; flex: 0 0 auto; }
+.auth-mode-switch { display: flex; width: 100%; margin-bottom: 16px; }
+.auth-mode-switch button { flex: 1; padding: 9px; border: 0; border-radius: 5px; color: var(--cf-muted); background: transparent; cursor: pointer; }
+.auth-mode-switch button.selected { color: var(--cf-mint); background: rgba(90,230,187,.08); }
+.signup-terms-check { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: 9px !important; line-height: 1.7; }
+.signup-terms-check input { flex: 0 0 auto; width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--cf-mint); }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 16px 0; color: var(--cf-muted); font-size: .72rem; }
+.auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: var(--cf-line); content: ""; }
+.auth-secondary-link { width: 100%; min-height: 34px; margin-top: 5px; }
+.auth-footnote { margin: 14px 0 0; line-height: 1.7; }
+.auth-notice { padding: 10px 12px; margin: 0; border: 1px solid rgba(90,230,187,.25); border-radius: 6px; color: #bce4d9; background: rgba(90,230,187,.06); font-size: .79rem; }
+.tier-subscribe-link { display: block; margin-top: 10px; color: #9fc2c5 !important; font-size: .72rem; text-align: center; }
+.tier-subscribe-link:hover { color: var(--cf-mint) !important; }
+.lesson-list button.locked { color: #718692; cursor: not-allowed; }
+.lesson-list button.locked:hover { background: transparent; color: #718692; }
+.lesson-paywall { margin: 0 0 18px; border-color: rgba(239,200,121,.25); }
+.lesson-paywall .button { margin-top: 8px; }
+.lesson-paywall-note, .lab-paywall { padding: 14px 16px; border: 1px solid rgba(239,200,121,.2); border-radius: 7px; background: rgba(239,200,121,.045); }
+.lesson-paywall-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: .74rem; }
+.lesson-paywall-note b { color: var(--cf-gold); }
+.lesson-paywall-note span { flex: 1; color: var(--cf-muted); }
+.lesson-paywall-note a { color: var(--cf-mint) !important; }
+.lab-paywall p { margin: 5px 0 12px; color: var(--cf-muted); font-size: .8rem; }
 .consent-backdrop { z-index: 12; }
 .consent-modal { max-height: min(90vh, 720px); overflow-y: auto; }
 .consent-copy { padding: 14px 15px; border: 1px solid rgba(90,230,187,.2); border-radius: 7px; color: #bac9d0; background: rgba(90,230,187,.04); font-size: .84rem; line-height: 1.9; }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  browserLocalPersistence, onAuthStateChanged, setPersistence, signInWithPopup, signOut
+  browserLocalPersistence, createUserWithEmailAndPassword, onAuthStateChanged,
+  sendEmailVerification, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword,
+  signInWithPopup, signOut
 } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
@@ -67,6 +69,10 @@ function useAccount() {
       setConsentStatus(current ? "loading" : "signed-out");
       setAuthReady(true);
       if (!current) return;
+      if (!current.emailVerified) {
+        setConsentStatus("unverified");
+        return;
+      }
       try {
         await ensureUserProfile(current);
       } catch (error) {
@@ -90,23 +96,72 @@ function useAccount() {
 }
 
 function AuthForm({ user, onClose, toast }) {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true); setError("");
+    setNotice("");
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      if (mode === "reset") {
+        await sendPasswordResetEmail(auth, email.trim());
+        setNotice("لو البريد مسجل، هيوصلك رابط آمن لإعادة تعيين كلمة المرور.");
+        return;
+      }
+      if (mode === "signup") {
+        if (!acceptedTerms) {
+          setError("لازم توافق على شروط الاستخدام والخصوصية وقواعد السلامة قبل إنشاء الحساب.");
+          return;
+        }
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await sendEmailVerification(credential.user);
+        await signOut(auth);
+        setMode("login");
+        setPassword("");
+        setAcceptedTerms(false);
+        setNotice("الحساب اتعمل. افتح رسالة تأكيد البريد، وبعدها ارجع سجّل دخولك.");
+        return;
+      }
+      const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (!credential.user.emailVerified) {
+        await sendEmailVerification(credential.user);
+        await signOut(auth);
+        setPassword("");
+        setNotice("أكد بريدك من رسالة Firebase الأول؛ بعتنالك رابط تأكيد جديد.");
+        return;
+      }
+      toast("تم تسجيل الدخول بالبريد. راجع موافقة شروط المنصة لو دي أول مرة.");
+      onClose();
+    } catch (err) {
+      setError(authMessage(err));
+    } finally { setBusy(false); }
+  }
+  async function googleLogin() {
+    setBusy(true); setError(""); setNotice("");
     try {
       await setPersistence(auth, browserLocalPersistence);
       const credential = await signInWithPopup(auth, googleProvider);
-      await ensureUserProfile(credential.user);
-      toast("تم تسجيل الدخول بحساب Google. وافق على تعهد الاستخدام لحفظه في حسابك.");
+      if (!credential.user.emailVerified) {
+        await sendEmailVerification(credential.user);
+        await signOut(auth);
+        setNotice("أكد بريدك الإلكتروني الأول؛ بعتنالك رابط تأكيد.");
+        return;
+      }
+      toast("تم تسجيل الدخول بحساب Google. وافق على شروط المنصة قبل حفظ تقدمك.");
       onClose();
     } catch (err) {
-      setError(googleAuthMessage(err));
+      setError(authMessage(err));
     } finally { setBusy(false); }
   }
   if (user) return <button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button>;
-  if (!auth || !googleProvider) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button><p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">أضف إعدادات Firebase إلى ملف <code>.env</code>، وفعّل Google من Authentication → Sign-in method قبل تسجيل الدخول.</p><button className="button button-outline" onClick={onClose}>إغلاق</button></section></div>;
+  if (!auth) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button><p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">تسجيل الدخول محتاج إعدادات Firebase وتفعيل مزود البريد وكلمة المرور من Authentication.</p><button className="button button-outline" onClick={onClose}>إغلاق</button></section></div>;
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
@@ -114,13 +169,25 @@ function AuthForm({ user, onClose, toast }) {
       <section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button>
         <p className="eyebrow">حساب المتعلم</p>
-        <h2 id="auth-title">سجّل دخولك بحساب Google</h2>
-        <p className="muted">استخدم بريد Google لحفظ حسابك وتقدمك على Firebase.</p>
+        <h2 id="auth-title">{mode === "signup" ? "إنشاء حساب طالب" : mode === "reset" ? "استعادة كلمة المرور" : "دخول الطالب بالبريد"}</h2>
+        <p className="muted">استخدم بريدك وكلمة المرور لحفظ تقدمك والوصول لاشتراكاتك.</p>
+        {mode !== "reset" && <div className="segmented auth-mode-switch" role="group" aria-label="نوع الحساب">
+          <button type="button" className={mode === "login" ? "selected" : ""} onClick={() => { setMode("login"); setError(""); setNotice(""); }}>دخول</button>
+          <button type="button" className={mode === "signup" ? "selected" : ""} onClick={() => { setMode("signup"); setError(""); setNotice(""); }}>إنشاء حساب</button>
+        </div>}
         <form className="stack-form" onSubmit={submit}>
+          <label>البريد الإلكتروني<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength="254" required /></label>
+          {mode !== "reset" && <label>كلمة المرور<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={mode === "signup" ? 8 : undefined} required /></label>}
+          {mode === "signup" && <label className="signup-terms-check"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} /><span>قرأت ووافقت على شروط الاستخدام وسياسة الخصوصية وقواعد السلامة المعروضة قبل بدء الدراسة.</span></label>}
           {error && <p className="inline-error" role="alert">{error}</p>}
-          <button className="button google-button" disabled={busy}><GoogleMark />{busy ? "جاري فتح Google..." : "المتابعة باستخدام Google"}</button>
+          {notice && <p className="auth-notice" role="status">{notice}</p>}
+          <button className="button button-primary button-full" disabled={busy || (mode === "signup" && !acceptedTerms)}>{busy ? "لحظة واحدة..." : mode === "signup" ? "إنشاء الحساب وإرسال رابط التأكيد" : mode === "reset" ? "إرسال رابط الاستعادة" : "دخول بالبريد الإلكتروني"}</button>
         </form>
-        <p className="muted small">مش بنخزن كلمة مرور Google عندنا؛ تسجيل الدخول بيتم من Google مباشرة.</p>
+        {mode === "login" && <button className="button button-quiet auth-secondary-link" type="button" onClick={() => { setMode("reset"); setError(""); setNotice(""); }}>نسيت كلمة المرور؟</button>}
+        {mode === "reset" && <button className="button button-quiet auth-secondary-link" type="button" onClick={() => { setMode("login"); setError(""); setNotice(""); }}>الرجوع لتسجيل الدخول</button>}
+        {mode !== "reset" && googleProvider && <div className="auth-divider"><span>أو</span></div>}
+        {mode !== "reset" && googleProvider && <button className="button google-button" disabled={busy} onClick={googleLogin}><GoogleMark />{busy ? "جاري فتح Google..." : "المتابعة باستخدام Google"}</button>}
+        <p className="muted small auth-footnote">بنخزن بيانات الحساب والتقدم فقط؛ كلمة مرورك ما بتظهرش للموقع. تأكيد البريد مطلوب قبل استخدام الحساب.</p>
       </section>
     </div>
   );
@@ -131,13 +198,21 @@ function GoogleMark() {
 }
 
 function EthicsConsentGate({ user, status, error, toast }) {
-  const [checked, setChecked] = useState(false);
+  const [acceptance, setAcceptance] = useState({ terms: false, privacy: false, safety: false });
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
   if (!user || ["signed-out", "accepted", "unavailable"].includes(status)) return null;
+  async function resendVerification() {
+    setBusy(true); setSaveError("");
+    try {
+      await sendEmailVerification(user);
+      setSaveError("اتبعث رابط تأكيد جديد لبريدك الإلكتروني.");
+    } catch (err) { setSaveError(authMessage(err)); }
+    finally { setBusy(false); }
+  }
   async function accept(event) {
     event.preventDefault();
-    if (!checked) return;
+    if (!acceptance.terms || !acceptance.privacy || !acceptance.safety) return;
     setBusy(true); setSaveError("");
     try {
       await saveEthicsConsent(user.uid);
@@ -145,19 +220,35 @@ function EthicsConsentGate({ user, status, error, toast }) {
     } catch (err) { setSaveError(firebaseMessage(err)); }
     finally { setBusy(false); }
   }
+  if (status === "unverified") return <div className="modal-backdrop consent-backdrop">
+    <section className="auth-modal consent-modal panel" role="dialog" aria-modal="true" aria-labelledby="verify-email-title">
+      <p className="eyebrow">VERIFY YOUR EMAIL</p>
+      <h2 id="verify-email-title">أكد بريدك الإلكتروني</h2>
+      <p className="muted">لازم تأكد البريد قبل حفظ التقدم أو فتح الدروس المدفوعة. راجع صندوق الوارد والرسائل غير المرغوب فيها.</p>
+      {saveError && <p className="auth-notice" role="status">{saveError}</p>}
+      <div className="hero-actions"><button className="button button-primary" disabled={busy} onClick={resendVerification}>{busy ? "جاري الإرسال..." : "إعادة إرسال رابط التأكيد"}</button><button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button></div>
+    </section>
+  </div>;
   return <div className="modal-backdrop consent-backdrop">
     <section className="auth-modal consent-modal panel" role="dialog" aria-modal="true" aria-labelledby="consent-title">
-      <p className="eyebrow">RESPONSIBLE LEARNING / ETHICS-V1</p>
+      <p className="eyebrow">SITE TERMS / SAFETY-V2</p>
       <h2 id="consent-title">{status === "loading" ? "بنتأكد من سجل موافقتك" : status === "error" ? "تعذر التحقق من الموافقة" : "قبل ما تبدأ، راجع تعهد الاستخدام"}</h2>
       {status === "loading"
         ? <p className="consent-loading"><i className="spinner" /> بنحمّل حالة الموافقة المحفوظة لحسابك...</p>
         : status === "error"
         ? <><p className="muted">لا نقدر نفتح الحساب قبل قراءة سجل الموافقة. {error}</p><button className="button button-outline" onClick={() => signOut(auth)}>تسجيل خروج</button></>
         : <form className="stack-form" onSubmit={accept}>
-          <div className="consent-copy"><p>{ETHICS_AGREEMENT_TEXT}</p><p>موافقتك هتتحفظ على حساب Google بتاعك مع نص التعهد ونسخته وتاريخ الموافقة، ومش بنحفظ كلمة مرور Google.</p></div>
-          <label className="consent-check"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} /><span>قرأت وفهمت التعهد، وبوافق على استخدام المنصة وفق الشروط دي.</span></label>
+          <div className="consent-copy">
+            <p>{ETHICS_AGREEMENT_TEXT}</p>
+            <p>استخدام البيانات: بنستخدم بريدك واسمك لحماية الحساب، وحفظ تقدم الدروس وطلبات الاشتراك. ما تكتبش بيانات سرية أو كلمات مرور داخل المختبرات أو الملاحظات.</p>
+            <p>قواعد المنصة: احترم حقوق الآخرين، وما تختبرش أي موقع أو جهاز أو حساب حقيقي من غير إذن مكتوب ونطاق واضح. التدريبات هنا محاكاة دفاعية ببيانات افتراضية.</p>
+            <p>تتسجل موافقتك على حسابك مع نسخة النص ووقت الموافقة. كلمة مرور البريد لا تصل إلينا.</p>
+          </div>
+          <label className="consent-check"><input type="checkbox" checked={acceptance.terms} onChange={(event) => setAcceptance({ ...acceptance, terms: event.target.checked })} /><span>قرأت ووافقت على شروط استخدام الموقع.</span></label>
+          <label className="consent-check"><input type="checkbox" checked={acceptance.privacy} onChange={(event) => setAcceptance({ ...acceptance, privacy: event.target.checked })} /><span>قرأت سياسة الخصوصية وفهمت استخدام بيانات الحساب والتقدم.</span></label>
+          <label className="consent-check"><input type="checkbox" checked={acceptance.safety} onChange={(event) => setAcceptance({ ...acceptance, safety: event.target.checked })} /><span>أوافق على قواعد السلامة والتدريب المصرّح به فقط.</span></label>
           {saveError && <p className="inline-error" role="alert">{saveError}</p>}
-          <button className="button button-primary" disabled={!checked || busy}>{busy ? "جاري حفظ الموافقة..." : "أوافق وأحفظ موافقتي"}</button>
+          <button className="button button-primary" disabled={!acceptance.terms || !acceptance.privacy || !acceptance.safety || busy}>{busy ? "جاري حفظ الموافقة..." : "أوافق وأحفظ موافقتي"}</button>
           <button className="button button-quiet" type="button" onClick={() => signOut(auth)}>مش موافق — تسجيل خروج</button>
         </form>}
     </section>
@@ -200,15 +291,14 @@ function CourseCatalog({ courses, lessons, labs, profile, user }) {
           {courses.filter((item) => item.id.startsWith("level_")).map((course) => {
             const owned = isUnlocked(profile, course.id);
             return <article className={`tier-card accent-${course.accent}`} key={course.id}>
-              <div className="tier-card-top"><span className="tier-index">{course.number}</span><span className="tier-state">{owned ? "مفتوح ✓" : "اشتراك مستقل"}</span></div>
+              <div className="tier-card-top"><span className="tier-index">{course.number}</span><span className="tier-state">{owned ? "مفتوح بالكامل ✓" : "درسان للتجربة"}</span></div>
               <p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3>
               <p className="tier-focus">{course.focus}</p>
               <div className="journey-preview"><span className="journey-label">محطات التعلّم</span>{course.learningJourney?.map((step, index) => <div className="journey-step" key={step.title}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{step.title}</b><small>{step.detail}</small></div></div>)}</div>
               <div className="tier-role"><span>المسار الوظيفي</span><b>{course.targetRole}</b></div>
               <div className="tier-stats"><span><b>{lessons.filter((item) => item.levelId === course.id).length}</b> درس</span><span><b>{labs.filter((item) => item.levelId === course.id).length}</b> مختبر</span><strong>{money(course.priceEgp)}</strong></div>
-              {owned
-                ? <a className="button button-primary button-full" href={`/learn/${course.id}`}>كمّل التعلّم <span>←</span></a>
-                : <a className="button button-outline button-full" href={`/checkout?level=${course.id}`}>اشترك في المستوى <span>←</span></a>}
+              <a className="button button-primary button-full" href={`/learn/${course.id}`}>{owned ? "كمّل التعلّم" : "ابدأ الدرسين المجانيين"} <span>←</span></a>
+              {!owned && <a className="tier-subscribe-link" href={`/checkout?level=${course.id}`}>اشترك وافتح باقي الدروس والمختبرات</a>}
             </article>;
           })}
         </div>
@@ -466,12 +556,16 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
   const completeLessons = levelLessons.filter((item) => profile?.lessonProgress?.[item.id]).length;
   const passedLabs = levelLabs.filter((item) => profile?.labProgress?.[item.id]?.status === "passed").length;
   const allowed = isUnlocked(profile, levelId) || isAdminUser(user);
+  const lessonIndex = levelLessons.findIndex((item) => item.id === selectedLesson);
+  const lessonLocked = !allowed && lessonIndex >= 2;
   if (!authReady) return <main className="page-wrap"><div className="loading-panel">بنتأكد من حسابك...</div></main>;
-  if (!user) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><h1>سجّل دخولك الأول</h1><p>التقدم والمختبرات بيتحفظوا في حسابك، فمحتاجين تسجيل دخول.</p><button className="button button-primary" onClick={openAuth}>دخول المتعلم</button></div></main>;
-  if (!allowed) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><p className="eyebrow">LEVEL LOCKED</p><h1>المستوى ده محتاج اشتراك</h1><p>للوصول إلى <b>{levelName(levelId)}</b> اشترك في المستوى المطلوب وابدأ رحلتك.</p><div className="hero-actions"><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك في المستوى</a></div></div></main>;
   if (!course) return <main className="page-wrap"><div className="panel"><h1>المستوى غير موجود</h1><a href="/courses">المستويات</a></div></main>;
 
   async function completeLesson() {
+    if (!user) {
+      openAuth();
+      return;
+    }
     try { await saveLessonCompletion(user.uid, lesson.id); }
     catch (err) { setError(firebaseMessage(err)); }
   }
@@ -481,18 +575,27 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
     <div className="progress-track"><span style={{ width: `${levelLessons.length ? completeLessons / levelLessons.length * 100 : 0}%` }} /></div>
     <div className="workspace-tabs"><a className="active" href="#lesson-content">الدروس <span>{levelLessons.length}</span></a><a href="#virtual-labs">المختبرات <span>{levelLabs.length}</span></a><span className="safe-label">● بيئة محاكاة آمنة</span></div>
     <div className="workspace-columns">
-      <aside className="lesson-list panel"><p className="eyebrow">COURSE MAP</p>{levelLessons.map((item) => <button key={item.id} className={item.id === selectedLesson ? "selected" : ""} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{profile?.lessonProgress?.[item.id] ? "مكتمل ✓" : "درس تعليمي"}</small></span></button>)}</aside>
+      <aside className="lesson-list panel"><p className="eyebrow">COURSE MAP</p>{levelLessons.map((item, index) => {
+        const locked = !allowed && index >= 2;
+        return <button key={item.id} disabled={locked} className={`${item.id === selectedLesson ? "selected" : ""} ${locked ? "locked" : ""}`} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{locked ? "بعد الاشتراك 🔒" : profile?.lessonProgress?.[item.id] ? "مكتمل ✓" : index < 2 && !allowed ? "درس مجاني للتجربة" : "درس تعليمي"}</small></span></button>;
+      })}</aside>
       <div className="workspace-content" id="lesson-content">
-        {lesson && <LessonReader lesson={lesson} isComplete={Boolean(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {lesson && !lessonLocked && <LessonReader lesson={lesson} isComplete={Boolean(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {lessonLocked && <section className="panel gated-panel lesson-paywall"><span className="lock-icon">⌑</span><p className="eyebrow">SUBSCRIPTION REQUIRED</p><h2>كمّل باقي دروس المستوى</h2><p>أول درسين متاحين للتجربة. اشترك في <b>{course.title}</b> علشان تفتح كل الدروس والمختبرات، وبعد اعتماد الطلب هتظهر في حسابك تلقائيًا.</p><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك وافتح باقي المحتوى</a></section>}
+        {!allowed && !lessonLocked && <div className="lesson-paywall-note"><b>الدروس ١ و٢ للتجربة</b><span>باقي الدروس والمختبرات هتتفتح بعد اعتماد اشتراك المستوى.</span><a href={`/checkout?level=${levelId}`}>عرض الاشتراك ←</a></div>}
         {error && <p className="inline-error">{error}</p>}
         <section className="labs-section" id="virtual-labs">
           <div className="section-title compact"><div><p className="eyebrow">HANDS-ON / SIMULATED</p><h2>تطبيق عملي آمن</h2></div><span>{passedLabs}/{levelLabs.length} اجتياز</span></div>
+          {!allowed
+            ? <div className="panel lab-paywall"><b>المختبرات جزء من المحتوى المدفوع</b><p>اشترك في المستوى علشان تفتح المحاكاة وتحفظ نتائج التدريب على حسابك.</p><a className="button button-outline" href={`/checkout?level=${levelId}`}>اشترك في المستوى</a></div>
+            : <>
           <div className="lab-selector">{levelLabs.map((item, index) => {
             const previousPassed = index === 0 || levelLabs.slice(0, index).every((labItem) => profile?.labProgress?.[labItem.id]?.status === "passed");
             const passed = profile?.labProgress?.[item.id]?.status === "passed";
             return <button disabled={!previousPassed} className={`${item.id === activeLabId ? "selected" : ""} ${passed ? "passed" : ""}`} key={item.id} onClick={() => setActiveLabId(item.id)}><span>{String(index + 1).padStart(2, "0")}</span>{item.title}{passed && " ✓"}{!previousPassed && " · مقفول"}</button>;
           })}</div>
           {activeLab && <LabSimulator key={activeLab.id} lab={activeLab} user={user} profile={profile} onProgress={() => {}} />}
+            </>}
         </section>
       </div>
     </div>
@@ -705,12 +808,20 @@ function App() {
   </div>;
 }
 
-function googleAuthMessage(error) {
+function authMessage(error) {
   const known = {
+    "auth/email-already-in-use": "البريد ده عليه حساب بالفعل. اختار «دخول» بدل إنشاء حساب.",
+    "auth/invalid-email": "اكتب بريد إلكتروني صحيح.",
+    "auth/invalid-credential": "البريد أو كلمة المرور مش صحيحين.",
+    "auth/user-not-found": "مفيش حساب بالبريد ده. اختار «إنشاء حساب» لو دي أول مرة.",
+    "auth/wrong-password": "كلمة المرور مش صحيحة.",
+    "auth/weak-password": "اختار كلمة مرور أقوى، ٨ أحرف على الأقل.",
+    "auth/operation-not-allowed": "مزود الدخول ده مش متفعّل في Firebase Authentication.",
+    "auth/too-many-requests": "محاولات كتير حصلت. استنى شوية وجرب تاني.",
+    "auth/network-request-failed": "الاتصال بخدمة تسجيل الدخول فشل. راجع الإنترنت وحاول تاني.",
     "auth/popup-closed-by-user": "اتقفل تسجيل الدخول قبل ما يكتمل.",
     "auth/popup-blocked": "المتصفح منع نافذة Google. اسمح بالنوافذ المنبثقة للموقع وحاول تاني.",
     "auth/unauthorized-domain": "الدومين الحالي مش مضاف ضمن Authorized domains في إعدادات Firebase Authentication.",
-    "auth/operation-not-allowed": "فعّل Google من Firebase Authentication → Sign-in method.",
     "auth/cancelled-popup-request": "في نافذة دخول تانية مفتوحة بالفعل."
   };
   return known[error.code] || error.message || "تعذر إكمال العملية.";

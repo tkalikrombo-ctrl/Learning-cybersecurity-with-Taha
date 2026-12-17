@@ -5,8 +5,8 @@ import {
 import { db, ADMIN_EMAIL } from "./firebase";
 import { seedCourses, seedLabs, seedLessons } from "./seedData";
 
-export const ETHICS_AGREEMENT_VERSION = "ethics-v1";
-export const ETHICS_AGREEMENT_TEXT = "أقر إني فهمت إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون.";
+export const ETHICS_AGREEMENT_VERSION = "site-terms-v2";
+export const ETHICS_AGREEMENT_TEXT = "أوافق على شروط استخدام المنصة وسياسة الخصوصية وقواعد السلامة. أقر إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون. تُستخدم بيانات حسابي لحفظ التقدم وطلبات الاشتراك، ومش بنخزن كلمة مرور Google.";
 
 export function watchAuth(callback) {
   return onSnapshot(collection(db, "courses"), (snapshot) => {
@@ -75,6 +75,9 @@ export async function saveEthicsConsent(userId) {
       version: ETHICS_AGREEMENT_VERSION,
       agreementText: ETHICS_AGREEMENT_TEXT,
       accepted: true,
+      termsAccepted: true,
+      privacyAcknowledged: true,
+      safetyRulesAccepted: true,
       acceptedAt: serverTimestamp()
     });
   });
@@ -250,5 +253,5 @@ export async function createEditableContent(collectionName, content) {
 }
 
 export function isAdminUser(user) {
-  return Boolean(user && user.email?.toLowerCase() === ADMIN_EMAIL);
+  return Boolean(user?.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL);
 }

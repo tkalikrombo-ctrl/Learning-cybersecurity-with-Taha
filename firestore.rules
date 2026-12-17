@@ -11,6 +11,16 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    function hasAcceptedTerms() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid)/consents/site-terms-v2)
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)/consents/site-terms-v2).data.accepted == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)/consents/site-terms-v2).data.termsAccepted == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)/consents/site-terms-v2).data.privacyAcknowledged == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)/consents/site-terms-v2).data.safetyRulesAccepted == true;
+    }
+
     function validLevel(levelId) {
       return levelId in ['level_1', 'level_2', 'level_3', 'bundle_2', 'bundle_all'];
     }
@@ -54,6 +64,7 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && request.auth.uid == userId
+        && request.auth.token.email_verified == true
         && request.resource.data.keys().hasOnly([
           'email', 'displayName', 'createdAt', 'lessonProgress', 'labProgress'
         ])
@@ -73,18 +84,29 @@ service cloud.firestore {
           && request.resource.data.displayName is string
           && request.resource.data.displayName.size() <= 80
           && request.resource.data.lessonProgress is map
-          && request.resource.data.labProgress is map);
+          && request.resource.data.labProgress is map
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['lessonProgress', 'labProgress'])
+            || hasAcceptedTerms()
+          ));
       allow delete: if isAdmin();
 
       match /consents/{version} {
         allow get, list: if signedIn() && request.auth.uid == userId;
         allow create: if signedIn()
           && request.auth.uid == userId
-          && version == 'ethics-v1'
-          && request.resource.data.keys().hasOnly(['version', 'agreementText', 'accepted', 'acceptedAt'])
+          && request.auth.token.email_verified == true
+          && version == 'site-terms-v2'
+          && request.resource.data.keys().hasOnly([
+            'version', 'agreementText', 'accepted', 'termsAccepted',
+            'privacyAcknowledged', 'safetyRulesAccepted', 'acceptedAt'
+          ])
           && request.resource.data.version == version
-          && request.resource.data.agreementText == 'أقر إني فهمت إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون.'
+          && request.resource.data.agreementText == 'أوافق على شروط استخدام المنصة وسياسة الخصوصية وقواعد السلامة. أقر إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون. تُستخدم بيانات حسابي لحفظ التقدم وطلبات الاشتراك، ومش بنخزن كلمة مرور Google.'
           && request.resource.data.accepted == true
+          && request.resource.data.termsAccepted == true
+          && request.resource.data.privacyAcknowledged == true
+          && request.resource.data.safetyRulesAccepted == true
           && request.resource.data.acceptedAt == request.time;
         allow update, delete: if false;
       }
@@ -95,6 +117,7 @@ service cloud.firestore {
         || (signedIn() && resource.data.userId == request.auth.uid);
 
       allow create: if signedIn()
+        && hasAcceptedTerms()
         && request.resource.data.keys().hasOnly([
           'userId', 'userEmail', 'userName', 'levelId', 'selectedLevels', 'amount',
           'senderInfo', 'referenceNote', 'status', 'createdAt'

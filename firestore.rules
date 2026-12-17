@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email == 'ts643104@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function validLevel(levelId) {
+      return levelId in ['level_1', 'level_2', 'level_3', 'bundle_all'];
+    }
+
+    match /courses/{courseId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /lessons/{lessonId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /labs/{labId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'email', 'displayName', 'createdAt', 'lessonProgress', 'labProgress'
+        ])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lessonProgress is map
+        && request.resource.data.labProgress is map;
+
+      allow update: if isAdmin()
+        || (signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'lessonProgress', 'labProgress'
+          ])
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() <= 80
+          && request.resource.data.lessonProgress is map
+          && request.resource.data.labProgress is map);
+      allow delete: if isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get, list: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'levelId', 'amount',
+          'senderInfo', 'referenceNote', 'status', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'levelId', 'amount',
+          'senderInfo', 'referenceNote', 'status', 'createdAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userEmail == request.auth.token.email
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() <= 80
+        && validLevel(request.resource.data.levelId)
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.senderInfo is string
+        && request.resource.data.senderInfo.size() >= 3
+        && request.resource.data.senderInfo.size() <= 120
+        && request.resource.data.referenceNote is string
+        && request.resource.data.referenceNote.size() <= 120
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == request.auth.token.email
+        && exists(/databases/$(database)/documents/courses/$(request.resource.data.levelId))
+        && get(/databases/$(database)/documents/courses/$(request.resource.data.levelId)).data.active == true
+        && get(/databases/$(database)/documents/courses/$(request.resource.data.levelId)).data.priceEgp == request.resource.data.amount;
+
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewedBy == request.auth.token.email
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedAt', 'reviewedBy'
+        ]);
+      allow delete: if isAdmin();
+    }
+  }
+}

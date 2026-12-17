@@ -1,0 +1,646 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification,
+  signInWithEmailAndPassword, signOut, updateProfile
+} from "firebase/auth";
+import { doc, onSnapshot } from "firebase/firestore";
+import {
+  ADMIN_EMAIL, auth, db, firebaseConfigured, INSTAPAY_URL, PAYMENT_PHONE, WALLET_METHODS
+} from "./firebase";
+import {
+  createEditableContent, createPaymentRequest, decidePayment, ensureUserProfile, isAdminUser, resetStudentLabAttempts,
+  saveCoursePrice, saveEditableContent, saveLabResult, saveLessonCompletion,
+  seedAcademyIfNeeded, setLevelAccess, watchAllPayments, watchAllUsers, watchAuth, watchLabs,
+  watchLessons, watchPayment
+} from "./firebaseData";
+import { safeCommandReference, seedCourses, seedLabs, seedLessons } from "./seedData";
+
+const money = (value) => Number.isFinite(Number(value)) && Number(value) > 0
+  ? `${new Intl.NumberFormat("ar-EG").format(Number(value))} ج.م`
+  : "يُحدده المشرف";
+const routeFor = (path) => {
+  if (path === "/admin") return "admin";
+  if (path === "/courses" || path === "/courses/") return "courses";
+  if (path === "/checkout") return "checkout";
+  if (path.startsWith("/learn/")) return "learn";
+  return "not-found";
+};
+const levelParam = () => new URLSearchParams(window.location.search).get("level") || "level_1";
+const levelName = (id) => seedCourses.find((item) => item.id === id)?.title || id;
+const isUnlocked = (profile, levelId) =>
+  profile?.unlockedLevels?.includes(levelId) || profile?.subscriptions?.[levelId]?.active ||
+  profile?.unlockedLevels?.includes("bundle_all") || profile?.subscriptions?.bundle_all?.active;
+
+function useAcademyData() {
+  const [courses, setCourses] = useState(seedCourses);
+  const [lessons, setLessons] = useState(seedLessons);
+  const [labs, setLabs] = useState(seedLabs);
+  useEffect(() => {
+    if (!db) return undefined;
+    const stopCourses = watchAuth((items) => setCourses(items));
+    const stopLessons = watchLessons(setLessons);
+    const stopLabs = watchLabs(setLabs);
+    return () => { stopCourses(); stopLessons(); stopLabs(); };
+  }, []);
+  return { courses, lessons, labs };
+}
+
+function useAccount() {
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  useEffect(() => {
+    if (!auth || !db) { setAuthReady(true); return undefined; }
+    let stopProfile = null;
+    let activeUid = null;
+    const stopAuth = onAuthStateChanged(auth, async (current) => {
+      stopProfile?.();
+      stopProfile = null;
+      activeUid = current?.uid || null;
+      setUser(current);
+      setProfile(null);
+      setAuthReady(true);
+      if (!current) return;
+      try {
+        await ensureUserProfile(current);
+      } catch (error) {
+        console.error("Could not initialize the student profile.", error);
+      }
+      if (activeUid !== current.uid) return;
+      stopProfile = onSnapshot(doc(db, "users", current.uid), (snapshot) => {
+        setProfile(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null);
+      });
+    });
+    return () => { stopProfile?.(); stopAuth(); };
+  }, []);
+  return { user, profile, authReady };
+}
+
+function AuthForm({ user, onClose, toast }) {
+  const [mode, setMode] = useState("login");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") || "").trim();
+    const password = String(form.get("password") || "");
+    try {
+      if (mode === "signup") {
+        const name = String(form.get("name") || "").trim();
+        const credential = await createUserWithEmailAndPassword(auth, email, password);
+        await updateProfile(credential.user, { displayName: name });
+        await ensureUserProfile(credential.user);
+        await sendEmailVerification(credential.user);
+        toast("اتعمل الحساب. راجع بريدك لتأكيده، وبعدها تقدر تستخدم المنصة.");
+      } else {
+        await signInWithEmailAndPassword(auth, email, password);
+        toast("تم تسجيل الدخول.");
+      }
+      onClose();
+    } catch (err) {
+      setError(authMessage(err));
+    } finally { setBusy(false); }
+  }
+  if (user) return <button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button>;
+  if (!auth) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button><p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">أضف بيانات Firebase العامة إلى ملف <code>.env</code>، وفعّل Email/Password Authentication قبل إنشاء الحسابات.</p><button className="button button-outline" onClick={onClose}>إغلاق</button></section></div>;
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+        <button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button>
+        <p className="eyebrow">حساب المتعلم</p>
+        <h2 id="auth-title">{mode === "login" ? "أهلاً بعودتك" : "ابدأ حسابك"}</h2>
+        <div className="segmented">
+          <button className={mode === "login" ? "selected" : ""} onClick={() => setMode("login")}>دخول</button>
+          <button className={mode === "signup" ? "selected" : ""} onClick={() => setMode("signup")}>حساب جديد</button>
+        </div>
+        <form className="stack-form" onSubmit={submit}>
+          {mode === "signup" && <label>الاسم الظاهر<input name="name" required maxLength="80" autoComplete="name" /></label>}
+          <label>البريد الإلكتروني<input type="email" name="email" required autoComplete="email" /></label>
+          <label>كلمة المرور<input type="password" name="password" required minLength="8" autoComplete={mode === "signup" ? "new-password" : "current-password"} /></label>
+          {error && <p className="inline-error" role="alert">{error}</p>}
+          <button className="button button-primary" disabled={busy}>{busy ? "لحظة..." : mode === "login" ? "تسجيل الدخول" : "إنشاء الحساب"}</button>
+        </form>
+        <p className="muted small">معلومات الحساب والتقدم تُحفظ في Firebase الخاص بالمشروع.</p>
+      </section>
+    </div>
+  );
+}
+
+function AppHeader({ user, openAuth, toast }) {
+  return (
+    <header className="academy-header">
+      <a href="/courses" className="academy-brand"><span className="brand-symbol">CF</span><span><b>CyberForge Academy</b><small>تعلم عملي · دفاعي · آمن</small></span></a>
+      <nav aria-label="التنقل"><a href="/courses">المستويات</a><a href="/#paths">المنهج الكامل</a>{isAdminUser(user) && <a href="/admin">الإدارة</a>}</nav>
+      {user
+        ? <div className="user-chip"><span className="online-dot" />{user.displayName || user.email}<button onClick={() => signOut(auth)}>خروج</button></div>
+        : <button className="button button-outline" onClick={openAuth}>دخول المتعلم</button>}
+    </header>
+  );
+}
+
+function CourseCatalog({ courses, lessons, labs, profile, user }) {
+  return (
+    <>
+      <section className="academy-hero">
+        <div className="hero-copy">
+          <p className="eyebrow"><span className="pulse-dot" /> CYBERFORGE // TRAINING SYSTEM</p>
+          <h1>اتعلّم الأمن السيبراني<br /><span>خطوة بخطوة، من الصفر.</span></h1>
+          <p className="hero-intro">منهج عربي بالمصري، أمثلة مفهومة، ومختبرات محاكاة شغالة جوه المتصفح. مفيش اتصال بأهداف حقيقية.</p>
+          <div className="hero-actions"><a className="button button-primary" href="#tiers">اختار مستواك <span>←</span></a><a className="text-link" href="/#paths">شوف المنهج السابق</a></div>
+          <div className="hero-metrics"><span><b>٣</b> مستويات تدريجية</span><span><b>{lessons.length}</b> درس تأسيسي</span><span><b>{labs.length}</b> مختبر محاكى</span></div>
+        </div>
+        <div className="hero-visual" aria-label="رسم توضيحي لشبكة مركز عمليات أمنية">
+          <div className="orbit orbit-one" /><div className="orbit orbit-two" />
+          <div className="core-node"><span>CF</span><small>SECURE<br />LEARNING</small></div>
+          <div className="orbit-node node-a"><i>01</i><span>NETWORK</span></div><div className="orbit-node node-b"><i>02</i><span>WEB</span></div><div className="orbit-node node-c"><i>03</i><span>SOC</span></div>
+          <div className="signal-card"><span className="signal-bars">▂ ▄ ▆ ▃ ▇</span><small>LAB STATUS <b>SIMULATED</b></small></div>
+        </div>
+      </section>
+      <section className="tier-section" id="tiers">
+        <div className="section-title"><div><p className="eyebrow">LEARNING PATHS / 01—03</p><h2>اختار نقطة البداية</h2></div><p>كل مستوى مستقل، أو افتح المسار كله بالباقة الكاملة.</p></div>
+        <div className="tier-grid">
+          {courses.filter((item) => item.id.startsWith("level_")).map((course) => {
+            const owned = isUnlocked(profile, course.id);
+            return <article className={`tier-card accent-${course.accent}`} key={course.id}>
+              <div className="tier-card-top"><span className="tier-index">{course.number}</span><span className="tier-state">{owned ? "مفتوح ✓" : "اشتراك مستقل"}</span></div>
+              <p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3>
+              <p className="tier-focus">{course.focus}</p>
+              <div className="tier-role"><span>المسار الوظيفي</span><b>{course.targetRole}</b></div>
+              <div className="tier-stats"><span><b>{lessons.filter((item) => item.levelId === course.id).length}</b> درس</span><span><b>{labs.filter((item) => item.levelId === course.id).length}</b> مختبر</span><strong>{money(course.priceEgp)}</strong></div>
+              {owned
+                ? <a className="button button-primary button-full" href={`/learn/${course.id}`}>كمّل التعلّم <span>←</span></a>
+                : <a className="button button-outline button-full" href={`/checkout?level=${course.id}`}>اشترك في المستوى <span>←</span></a>}
+            </article>;
+          })}
+        </div>
+        {courses.find((item) => item.id === "bundle_all") && <article className="bundle-card">
+          <div className="bundle-mark">∞</div><div><p className="eyebrow">FULL ACADEMY ACCESS</p><h3>{courses.find((item) => item.id === "bundle_all").title}</h3><p>افتح المستويات الثلاثة والمختبرات الحالية وأي محتوى جديد مرتبط بالمسار.</p></div>
+          <strong>{money(courses.find((item) => item.id === "bundle_all").priceEgp)}</strong>
+          {isUnlocked(profile, "level_1") && isUnlocked(profile, "level_2") && isUnlocked(profile, "level_3")
+            ? <a className="button button-outline" href="/learn/level_1">دخول المسار</a>
+            : <a className="button button-primary" href="/checkout?level=bundle_all">افتح الكل</a>}
+        </article>}
+      </section>
+      {!user && <section className="notice-strip"><span>◈</span><p>سجّل الدخول علشان تحفظ تقدمك وطلبات الاشتراك. كل التدريب العملي هنا محاكاة ببيانات مصطنعة.</p></section>}
+    </>
+  );
+}
+
+function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
+  const queryParams = new URLSearchParams(window.location.search);
+  const [paymentId, setPaymentId] = useState(queryParams.get("payment") || "");
+  const [payment, setPayment] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [senderInfo, setSenderInfo] = useState("");
+  const [referenceNote, setReferenceNote] = useState("");
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const level = courses.find((item) => item.id === levelParam());
+
+  useEffect(() => {
+    if (!paymentId || !db) return undefined;
+    return watchPayment(paymentId, (value) => setPayment(value));
+  }, [paymentId]);
+
+  useEffect(() => {
+    if (payment?.status === "approved" && payment.levelId) {
+      const target = payment.levelId === "bundle_all" ? "level_1" : payment.levelId;
+      window.location.replace(`/learn/${target}`);
+    }
+  }, [payment]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!user || !level) return;
+    setSending(true); setError("");
+    try {
+      const result = await createPaymentRequest(user, level, senderInfo, referenceNote);
+      setPaymentId(result.id);
+      const next = new URL(window.location.href);
+      next.searchParams.set("payment", result.id);
+      window.history.replaceState({}, "", next);
+      toast("وصل طلب التحويل للمراجعة.");
+    } catch (err) { setError(firebaseMessage(err)); }
+    finally { setSending(false); }
+  }
+
+  async function copyNumber() {
+    try { await navigator.clipboard.writeText(PAYMENT_PHONE); setCopied(true); toast("اتنسخ رقم التحويل."); }
+    catch { setError("المتصفح منع النسخ؛ انسخ الرقم يدويًا."); }
+  }
+
+  if (!level) return <main className="page-wrap"><div className="panel"><h1>المستوى غير موجود</h1><a href="/courses">الرجوع للمستويات</a></div></main>;
+  if (paymentId) return <main className="page-wrap narrow"><div className={`payment-status panel status-${payment?.status || "pending"}`}>
+    <span className="status-icon">{payment?.status === "rejected" ? "!" : payment?.status === "approved" ? "✓" : <i className="spinner" />}</span>
+    <p className="eyebrow">PAYMENT REQUEST · {paymentId.slice(0, 7)}</p>
+    <h1>{payment?.status === "rejected" ? "محتاجين نراجع بيانات التحويل" : payment?.status === "approved" ? "تم تأكيد اشتراكك" : "طلبك وصل، بنراجع التحويل"}</h1>
+    <p>{payment?.status === "rejected" ? "راجع رقم المرسل أو مرجع التحويل، وتواصل مع الدعم قبل إرسال طلب جديد." : "بعد ما المشرف يطابق التحويل يدويًا، هيتفتح المستوى تلقائيًا هنا. ما بنأكدش التحويل آليًا."}</p>
+    <span className="status-pill">{payment?.status || "pending"}</span>
+    {payment?.status === "rejected" && <a href={`/checkout?level=${payment.levelId}`} className="button button-outline">الرجوع للدفع</a>}
+  </div></main>;
+
+  return <main className="page-wrap checkout-layout">
+    <section className="checkout-main">
+      <a href="/courses" className="back-link">← كل المستويات</a>
+      <p className="eyebrow">SECURE ENROLLMENT / CHECKOUT</p><h1>تأكيد الاشتراك</h1>
+      <p className="muted">التحويل يدوي، وتفعيل المستوى بيتم بعد مراجعة المشرف للطلب.</p>
+      <div className="panel checkout-panel">
+        <div className="checkout-course"><span className="tier-index">{level.number}</span><div><small>{level.subtitle}</small><h2>{level.title}</h2></div><strong>{money(level.priceEgp)}</strong></div>
+        <div className="payment-methods"><span className="payment-icon">↗</span><div><b>وسائل الدفع</b><small>{WALLET_METHODS}</small></div></div>
+        <a className="button button-primary button-full instapay-button" href={INSTAPAY_URL} target="_blank" rel="noopener noreferrer">⚡ الدفع المباشر عبر InstaPay <span>↗</span></a>
+        <div className="number-copy"><div><small>رقم الاستلام / InstaPay</small><strong dir="ltr">{PAYMENT_PHONE}</strong></div><button className="button button-outline" onClick={copyNumber}>{copied ? "اتنسخ ✓" : "نسخ الرقم"}</button></div>
+        {!firebaseConfigured && <div className="inline-warning">Firebase غير مُعدّ بعد. أضف إعدادات المشروع في ملف <code>.env</code> لتسجيل الدخول وإرسال الطلب.</div>}
+        {authReady && !user && <div className="login-required"><p>لازم تسجّل الدخول قبل إرسال طلب الدفع علشان الاشتراك يرتبط بحسابك.</p><button className="button button-outline" onClick={openAuth}>دخول / إنشاء حساب</button></div>}
+        {user && !paymentId && <form className="stack-form payment-form" onSubmit={submit}>
+          <label>رقم المرسل أو عنوان InstaPay (IPA)<input value={senderInfo} onChange={(event) => setSenderInfo(event.target.value)} minLength="3" maxLength="120" required placeholder="الرقم أو العنوان المستخدم في التحويل" /></label>
+          <label>مرجع التحويل / آخر ٤ أرقام <span className="muted">(اختياري)</span><input value={referenceNote} onChange={(event) => setReferenceNote(event.target.value)} maxLength="120" placeholder="اكتب مرجع يساعدنا في المطابقة" /></label>
+          {level.priceEgp == null && <div className="inline-warning">السعر لسه ما اتحددش. المشرف هيضبطه من لوحة الإدارة قبل فتح الطلبات.</div>}
+          {error && <p className="inline-error">{error}</p>}
+          <button className="button button-primary button-full" disabled={sending || !Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0}>
+            {sending ? "بنبعت الطلب..." : "✅ أتممت التحويل — تأكيد الطلب"}
+          </button>
+        </form>}
+        <p className="microcopy">إرسال النموذج معناه إنك أتممت التحويل. الطلب يفضل معلق لحد ما المشرف يراجعه يدويًا.</p>
+      </div>
+    </section>
+    <aside className="checkout-aside"><div className="panel"><p className="eyebrow">WHAT HAPPENS NEXT</p><h3>مراجعة واضحة وآمنة</h3><ol><li><b>حوّل المبلغ</b><span>من InstaPay أو محفظتك للرقم الموضح.</span></li><li><b>ابعت بيانات المطابقة</b><span>اكتب رقم المرسل، والمرجع لو متاح.</span></li><li><b>استنى التأكيد</b><span>المشرف يراجع الإشعار ويعتمد الطلب يدويًا.</span></li><li><b>ابدأ التعلّم</b><span>هتنتقل للمستوى تلقائيًا بعد الاعتماد.</span></li></ol><div className="safe-note">🔒 ما تبعتش كلمة مرور أو رمز تحقق في ملاحظة التحويل.</div></div></aside>
+  </main>;
+}
+
+function LessonReader({ lesson, complete, isComplete }) {
+  return <article className="lesson-reader panel">
+    <p className="eyebrow">LESSON {String(lesson.order).padStart(2, "0")} / {levelName(lesson.levelId)}</p><h2>{lesson.title}</h2>
+    <div className="objective-box"><b>هدف الدرس</b><p>{lesson.objective}</p></div>
+    <h3>الشرح من البداية</h3>{lesson.theory?.map((paragraph, index) => <p className="lesson-paragraph" key={index}>{paragraph}</p>)}
+    {lesson.terms?.length > 0 && <div className="terms-box"><h3>مصطلحات مهمة</h3><dl>{lesson.terms.map(([term, definition]) => <div key={term}><dt>{term}</dt><dd>{definition}</dd></div>)}</dl></div>}
+    {lesson.snippet && <div className="code-sample"><div className="code-title"><span>{lesson.snippetLabel}</span><span className="code-lights">● ● ●</span></div><pre dir="ltr"><code>{lesson.snippet}</code></pre></div>}
+    <div className="takeaway-box"><b>الخلاصة الدفاعية</b><p>{lesson.takeaway}</p></div>
+    <button className={`button ${isComplete ? "button-complete" : "button-primary"}`} onClick={complete}>{isComplete ? "اكتمل الدرس ✓" : "إتمام الدرس"}</button>
+  </article>;
+}
+
+function LabSimulator({ lab, user, profile, onProgress }) {
+  const [lines, setLines] = useState([`CyberForge isolated lab: ${lab.title}`, "اكتب help لعرض الأوامر الآمنة."]);
+  const [command, setCommand] = useState("");
+  const [history, setHistory] = useState([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const [notice, setNotice] = useState("");
+  const inputRef = useRef(null);
+  const progress = profile?.labProgress?.[lab.id] || {};
+  const files = lab.files || {};
+
+  function append(text) { setLines((current) => [...current.slice(-70), ...String(text).split("\n")]); }
+  async function submitFlag(value) {
+    const attempts = Number(progress.attempts || 0) + 1;
+    if (value.trim() === lab.expectedFlag) {
+      const result = { status: "passed", attempts, score: Math.max(50, 100 - ((attempts - 1) * 10)), completedAt: new Date().toISOString() };
+      await saveLabResult(user.uid, lab.id, result);
+      setNotice(lab.successText);
+      append("✓ تحقق المختبر: " + lab.successText);
+    } else {
+      const result = { status: "in_progress", attempts, score: 0 };
+      await saveLabResult(user.uid, lab.id, result);
+      setNotice("الإجابة مش مطابقة. راجع الملفات التدريبية ومبدأ السلامة وحاول تاني.");
+      append("✕ رمز التحقق غير صحيح. راجع البيانات المصطنعة وجرب مرة أخرى.");
+    }
+  }
+  async function run(value) {
+    const input = value.trim();
+    if (!input) return;
+    setHistory((items) => [...items, input]);
+    setHistoryIndex(-1);
+    append(`learner@cyberforge:~$ ${input}`);
+    const [name, ...args] = input.split(/\s+/);
+    const argText = input.slice(name.length).trim();
+    if (name === "help") append(safeCommandReference.map(([cmd, desc]) => `${cmd.padEnd(27)} ${desc}`).join("\n"));
+    else if (name === "clear") setLines([]);
+    else if (name === "history") append(history.concat(input).map((item, index) => `${index + 1}  ${item}`).join("\n"));
+    else if (name === "whoami") append("learner (simulated)");
+    else if (name === "id") append("uid=1000(learner) gid=1000(training)");
+    else if (name === "pwd") append("/home/learner");
+    else if (name === "ls") {
+      const path = args[0] || "/lab";
+      if (path === "/lab" || path === "lab" || path === ".") append(Object.keys(files).map((file) => file.split("/").pop()).join("  "));
+      else if (files[path]) append(path.split("/").pop());
+      else append("المسار مش موجود في مساحة التدريب.");
+    } else if (name === "cat") {
+      const path = args[0];
+      if (!path) append("استخدم: cat <file>");
+      else {
+        const file = files[path] || files[`/lab/${path.replace(/^\.?\//, "")}`] || Object.entries(files).find(([key]) => key.endsWith(`/${path}`))?.[1];
+        append(file || "الملف غير موجود في المحاكاة.");
+      }
+    } else if (name === "grep") {
+      const target = args.pop();
+      const term = args.join(" ");
+      const file = files[target] || files[`/lab/${String(target).replace(/^\.?\//, "")}`] || Object.entries(files).find(([key]) => key.endsWith(`/${target}`))?.[1];
+      append(!term || !target ? "استخدم: grep <word> <file>" : file ? file.split("\n").filter((line) => line.toLowerCase().includes(term.toLowerCase())).join("\n") || "مفيش سطر مطابق." : "الملف غير موجود في المحاكاة.");
+    } else if (name === "ss" || name === "netstat") {
+      append((files["/lab/connections.txt"] || "tcp LISTEN 0.0.0.0:443 training.local (simulated)").replaceAll("FLAG{HTTPS_PORT_443}", "[training marker]"));
+    } else if (name === "curl") {
+      append(args[0] === "training.local" ? "HTTP/1.1 200 OK\nContent-Type: text/plain\n\nCyberForge fixed training response." : "رفض: المحاكاة لا تتصل بأي وجهة خارجية.");
+    } else if (name === "nmap") {
+      append(args[0] === "training.local" ? "SIMULATION ONLY\ntraining.local  tcp/443  open|filtered  https" : "للمختبر فقط: استخدم nmap training.local. لا يتم إرسال حزم.");
+    } else if (name === "submit" || name === "report") {
+      try { await submitFlag(argText); } catch (error) { setNotice(firebaseMessage(error)); }
+    } else if (name === "cd") append(args[0] === "/lab" ? "تم الانتقال لمجلد المحاكاة." : "المحاكي للقراءة فقط؛ الملفات التدريبية موجودة تحت /lab.");
+    else append("الأمر غير موجود أو غير مسموح في المختبر. اكتب help.");
+  }
+
+  return <section className="lab-runner">
+    <div className="lab-description"><div><p className="eyebrow">VIRTUAL LAB / ISOLATED</p><h3>{lab.title}</h3><p>{lab.objective}</p></div><span className={`lab-status ${progress.status === "passed" ? "passed" : ""}`}>{progress.status === "passed" ? "اجتاز ✓" : progress.status === "in_progress" ? "قيد التدريب" : "لم يبدأ"}</span></div>
+    <div className="lab-task"><b>المهمة</b><p>{lab.instructions}</p></div>
+    <div className="terminal-window" onClick={() => inputRef.current?.focus()}>
+      <div className="terminal-bar"><span className="terminal-lights">● ● ●</span><span>training-shell — local simulation</span><span>SAFE MODE</span></div>
+      <div className="terminal-output" aria-live="polite">{lines.map((line, index) => <div key={`${index}-${line}`} className={line.startsWith("learner@") ? "terminal-command" : ""}>{line || "\u00a0"}</div>)}</div>
+      <form className="terminal-input-row" onSubmit={(event) => { event.preventDefault(); const current = command; setCommand(""); run(current); }}>
+        <span>learner@cyberforge:~$</span><input ref={inputRef} value={command} onChange={(event) => setCommand(event.target.value)} aria-label="أدخل أمر محاكاة" autoComplete="off" spellCheck="false" onKeyDown={(event) => {
+          if (event.key === "ArrowUp") { event.preventDefault(); const next = Math.max(0, historyIndex < 0 ? history.length - 1 : historyIndex - 1); setHistoryIndex(next); setCommand(history[next] || ""); }
+          if (event.key === "ArrowDown") { event.preventDefault(); const next = Math.min(history.length, historyIndex + 1); setHistoryIndex(next === history.length ? -1 : next); setCommand(history[next] || ""); }
+        }} />
+      </form>
+    </div>
+    <div className="terminal-foot"><span>الملفات والنتائج مصطنعة، ولا يوجد shell حقيقي.</span><span>المحاولات: {Number(progress.attempts || 0)}</span></div>
+    {notice && <div className={`lab-notice ${progress.status === "passed" ? "success" : ""}`} role="status">{notice}</div>}
+    <details className="command-cheatsheet"><summary>مرجع الأوامر المتاحة</summary><div>{safeCommandReference.map(([cmd, desc]) => <p key={cmd}><code>{cmd}</code><span>{desc}</span></p>)}</div></details>
+  </section>;
+}
+
+function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, authReady, openAuth }) {
+  const course = courses.find((item) => item.id === levelId);
+  const levelLessons = lessons.filter((item) => item.levelId === levelId).sort((a, b) => a.order - b.order);
+  const levelLabs = labs.filter((item) => item.levelId === levelId).sort((a, b) => a.order - b.order);
+  const [selectedLesson, setSelectedLesson] = useState(levelLessons[0]?.id || "");
+  const [activeLabId, setActiveLabId] = useState(levelLabs[0]?.id || "");
+  const [error, setError] = useState("");
+  const lesson = levelLessons.find((item) => item.id === selectedLesson);
+  const activeLab = levelLabs.find((item) => item.id === activeLabId);
+  const completeLessons = levelLessons.filter((item) => profile?.lessonProgress?.[item.id]).length;
+  const passedLabs = levelLabs.filter((item) => profile?.labProgress?.[item.id]?.status === "passed").length;
+  const allowed = isUnlocked(profile, levelId) || isAdminUser(user);
+  if (!authReady) return <main className="page-wrap"><div className="loading-panel">بنتأكد من حسابك...</div></main>;
+  if (!user) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><h1>سجّل دخولك الأول</h1><p>التقدم والمختبرات بيتحفظوا في حسابك، فمحتاجين تسجيل دخول.</p><button className="button button-primary" onClick={openAuth}>دخول المتعلم</button></div></main>;
+  if (!allowed) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><p className="eyebrow">LEVEL LOCKED</p><h1>المستوى ده محتاج اشتراك</h1><p>للوصول إلى <b>{levelName(levelId)}</b> اشترك فيه أو افتح الباقة الكاملة.</p><div className="hero-actions"><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك في المستوى</a><a className="button button-outline" href="/checkout?level=bundle_all">افتح الباقة الكاملة</a></div></div></main>;
+  if (!course) return <main className="page-wrap"><div className="panel"><h1>المستوى غير موجود</h1><a href="/courses">المستويات</a></div></main>;
+
+  async function completeLesson() {
+    try { await saveLessonCompletion(user.uid, lesson.id); }
+    catch (err) { setError(firebaseMessage(err)); }
+  }
+
+  return <main className="workspace-wrap">
+    <div className="workspace-heading"><div><a href="/courses" className="back-link">← كل المستويات</a><p className="eyebrow">{course.subtitle} / WORKSPACE</p><h1>{course.title}</h1><p>{course.focus}</p></div><div className="workspace-overview"><div><b>{completeLessons}/{levelLessons.length}</b><span>دروس مكتملة</span></div><div><b>{passedLabs}/{levelLabs.length}</b><span>مختبرات مجتازة</span></div></div></div>
+    <div className="progress-track"><span style={{ width: `${levelLessons.length ? completeLessons / levelLessons.length * 100 : 0}%` }} /></div>
+    <div className="workspace-tabs"><a className="active" href="#lesson-content">الدروس <span>{levelLessons.length}</span></a><a href="#virtual-labs">المختبرات <span>{levelLabs.length}</span></a><span className="safe-label">● بيئة محاكاة آمنة</span></div>
+    <div className="workspace-columns">
+      <aside className="lesson-list panel"><p className="eyebrow">COURSE MAP</p>{levelLessons.map((item) => <button key={item.id} className={item.id === selectedLesson ? "selected" : ""} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{profile?.lessonProgress?.[item.id] ? "مكتمل ✓" : "درس تعليمي"}</small></span></button>)}</aside>
+      <div className="workspace-content" id="lesson-content">
+        {lesson && <LessonReader lesson={lesson} isComplete={Boolean(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {error && <p className="inline-error">{error}</p>}
+        <section className="labs-section" id="virtual-labs">
+          <div className="section-title compact"><div><p className="eyebrow">HANDS-ON / SIMULATED</p><h2>تطبيق عملي آمن</h2></div><span>{passedLabs}/{levelLabs.length} اجتياز</span></div>
+          <div className="lab-selector">{levelLabs.map((item, index) => {
+            const previousPassed = index === 0 || levelLabs.slice(0, index).every((labItem) => profile?.labProgress?.[labItem.id]?.status === "passed");
+            const passed = profile?.labProgress?.[item.id]?.status === "passed";
+            return <button disabled={!previousPassed} className={`${item.id === activeLabId ? "selected" : ""} ${passed ? "passed" : ""}`} key={item.id} onClick={() => setActiveLabId(item.id)}><span>{String(index + 1).padStart(2, "0")}</span>{item.title}{passed && " ✓"}{!previousPassed && " · مقفول"}</button>;
+          })}</div>
+          {activeLab && <LabSimulator key={activeLab.id} lab={activeLab} user={user} profile={profile} onProgress={() => {}} />}
+        </section>
+      </div>
+    </div>
+  </main>;
+}
+
+function AdminPanel({ user, courses, lessons, labs, toast }) {
+  const [tab, setTab] = useState("payments");
+  const [payments, setPayments] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [statusFilter, setStatusFilter] = useState("pending");
+  const [levelFilter, setLevelFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [prices, setPrices] = useState({});
+  const [editCollection, setEditCollection] = useState("lessons");
+  const [editId, setEditId] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editText, setEditText] = useState("");
+  const [addingContent, setAddingContent] = useState(false);
+  const [newLevelId, setNewLevelId] = useState("level_1");
+  const [newTitle, setNewTitle] = useState("");
+  const [newText, setNewText] = useState("");
+  const [newFlag, setNewFlag] = useState("FLAG{NEW_TRAINING_CHECK}");
+  const [seedBusy, setSeedBusy] = useState(false);
+  const previousPending = useRef(null);
+
+  useEffect(() => {
+    if (!db || !isAdminUser(user)) return undefined;
+    const stopPayments = watchAllPayments((items) => {
+      const pendingCount = items.filter((item) => item.status === "pending").length;
+      if (previousPending.current != null && pendingCount > previousPending.current) toast("وصل طلب دفع جديد للمراجعة.");
+      previousPending.current = pendingCount;
+      setPayments(items);
+    });
+    const stopUsers = watchAllUsers(setUsers);
+    return () => { stopPayments(); stopUsers(); };
+  }, [user, toast]);
+
+  const filteredPayments = useMemo(() => payments
+    .filter((item) => statusFilter === "all" || item.status === statusFilter)
+    .filter((item) => levelFilter === "all" || item.levelId === levelFilter)
+    .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)), [payments, statusFilter, levelFilter]);
+  const filteredUsers = users.filter((item) => `${item.displayName || ""} ${item.email || ""}`.toLowerCase().includes(search.toLowerCase()));
+  const contentItems = editCollection === "lessons" ? lessons : labs;
+  const chosenContent = contentItems.find((item) => item.id === editId);
+
+  useEffect(() => {
+    if (!chosenContent) return;
+    setEditTitle(chosenContent.title || "");
+    setEditText(editCollection === "lessons" ? chosenContent.objective || "" : chosenContent.instructions || "");
+  }, [editId, editCollection, chosenContent?.title, chosenContent?.objective, chosenContent?.instructions]);
+
+  async function seed() {
+    setSeedBusy(true); setError("");
+    try { await seedAcademyIfNeeded(); toast("اتأكدت بيانات المنهج، الموجود محفوظ من غير تكرار."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setSeedBusy(false); }
+  }
+  async function paymentAction(payment, decision) {
+    setBusyId(payment.id); setError("");
+    try { await decidePayment(payment.id, decision, user.email); toast(decision === "approved" ? "تم اعتماد الطلب وفتح المستوى." : "تم رفض طلب الدفع."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function accessAction(account, levelId, grant) {
+    setBusyId(`${account.id}-${levelId}`); setError("");
+    try { await setLevelAccess(account.id, levelId, grant); toast(grant ? "تم منح الوصول." : "تم سحب الوصول."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function resetAttempts(account) {
+    setBusyId(account.id); setError("");
+    try { await resetStudentLabAttempts(account.id); toast("اتمسحت محاولات المختبرات للحساب."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function changePrice(courseId) {
+    const raw = prices[courseId];
+    const amount = Number(raw);
+    if (!Number.isFinite(amount) || amount <= 0) { setError("السعر لازم يكون رقم أكبر من صفر."); return; }
+    setBusyId(courseId); setError("");
+    try { await saveCoursePrice(courseId, amount); toast("اتحفظ السعر."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function saveContent(event) {
+    event.preventDefault();
+    if (!chosenContent || !editTitle.trim() || !editText.trim()) return;
+    setBusyId(editId); setError("");
+    const patch = editCollection === "lessons"
+      ? { title: editTitle.trim(), objective: editText.trim() }
+      : { title: editTitle.trim(), instructions: editText.trim() };
+    try { await saveEditableContent(editCollection, editId, patch); toast("اتحفظ تعديل المحتوى."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function addContent(event) {
+    event.preventDefault();
+    if (!newTitle.trim() || !newText.trim()) return;
+    setBusyId("create-content"); setError("");
+    try {
+      const currentItems = (editCollection === "lessons" ? lessons : labs).filter((item) => item.levelId === newLevelId);
+      const order = currentItems.reduce((highest, item) => Math.max(highest, Number(item.order) || 0), 0) + 1;
+      const content = editCollection === "lessons"
+        ? {
+          levelId: newLevelId, order, title: newTitle.trim(), objective: newText.trim(),
+          theory: ["ابدأ بتعريف الفكرة والمصطلحات، ثم اربطها بمثال تدريبي آمن."],
+          terms: [], snippet: "", snippetLabel: "", takeaway: "التزم بالمحاكاة والأنظمة المصرح بها فقط."
+        }
+        : {
+          levelId: newLevelId, order, title: newTitle.trim(), objective: newText.trim(),
+          instructions: newText.trim(), files: { "/lab/readme.txt": "مختبر محاكاة محلي. البيانات غير حقيقية." },
+          expectedFlag: newFlag.trim(), successText: "تم اجتياز التحقق التدريبي."
+        };
+      const result = await createEditableContent(editCollection, content);
+      setEditId(result.id); setAddingContent(false); setNewTitle(""); setNewText("");
+      toast("اتضاف العنصر للمحتوى.");
+    } catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+
+  if (!user) return <main className="page-wrap narrow"><div className="panel gated-panel"><h1>دخول المشرف مطلوب</h1><p>سجّل الدخول بحساب {ADMIN_EMAIL} الموثّق علشان تفتح لوحة الإدارة.</p></div></main>;
+  if (!isAdminUser(user)) return <main className="page-wrap narrow"><div className="panel gated-panel"><h1>الوصول مرفوض</h1><p>لوحة الإدارة متاحة لحساب المشرف فقط.</p><a href="/courses" className="button button-outline">العودة للمستويات</a></div></main>;
+  return <main className="admin-wrap">
+    <div className="admin-heading"><div><p className="eyebrow">CYBERFORGE / CONTROL ROOM</p><h1>لوحة إدارة الأكاديمية</h1><p>إدارة الطلبات والحسابات والمحتوى من حساب المشرف الموثّق.</p></div><div className="admin-identity"><span className="online-dot" />{user.email}{!user.emailVerified && <b>البريد غير موثّق</b>}</div></div>
+    {!user.emailVerified && <div className="inline-warning admin-warning">أكد بريد المشرف أولًا. قواعد Firestore تمنع أي تعديل إداري قبل التحقق من البريد.</div>}
+    <div className="admin-tabs" role="tablist">
+      {[["payments", "المدفوعات", payments.filter((item) => item.status === "pending").length], ["accounts", "الحسابات"], ["curriculum", "المناهج والأسعار"]].map(([id, title, count]) => <button role="tab" aria-selected={tab === id} className={tab === id ? "selected" : ""} key={id} onClick={() => setTab(id)}>{title}{count > 0 && <i>{count}</i>}</button>)}
+    </div>
+    {error && <div className="inline-error admin-error" role="alert">{error}</div>}
+    {tab === "payments" && <section className="admin-section">
+      <div className="admin-section-head"><div><p className="eyebrow">MANUAL TRANSFER REVIEW</p><h2>طلبات الدفع</h2></div><button className="button button-outline" onClick={seed} disabled={seedBusy}>{seedBusy ? "جاري الفحص..." : "تهيئة المنهج الأولي"}</button></div>
+      <div className="filter-row"><div className="segmented">{[["pending", "معلقة"], ["approved", "معتمدة"], ["rejected", "مرفوضة"], ["all", "الكل"]].map(([id, title]) => <button className={statusFilter === id ? "selected" : ""} onClick={() => setStatusFilter(id)} key={id}>{title}</button>)}</div><select value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}><option value="all">كل المستويات</option>{seedCourses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></div>
+      {filteredPayments.length === 0 ? <div className="empty-panel">مفيش طلبات بالحالة دي لحد دلوقتي.</div> : <div className="payment-list">{filteredPayments.map((item) => <article className="payment-row panel" key={item.id}>
+        <div className="payment-row-head"><div><span className={`status-pill status-${item.status}`}>{paymentStatus(item.status)}</span><h3>{item.userName || "متعلم"}</h3><p>{item.userEmail}</p></div><strong>{money(item.amount)}</strong></div>
+        <div className="payment-details"><div><small>المستوى</small><b>{levelName(item.levelId)}</b></div><div><small>رقم المرسل / IPA</small><b dir="ltr">{item.senderInfo}</b></div><div><small>مرجع التحويل</small><b>{item.referenceNote || "—"}</b></div><div><small>تاريخ الطلب</small><b>{formatDate(item.createdAt)}</b></div></div>
+        {item.status === "pending" && <div className="row-actions"><button className="button button-primary" disabled={busyId === item.id || !user.emailVerified} onClick={() => paymentAction(item, "approved")}>✓ تأكيد وتفعيل الدراسة</button><button className="button button-danger" disabled={busyId === item.id || !user.emailVerified} onClick={() => paymentAction(item, "rejected")}>رفض الطلب</button></div>}
+      </article>)}</div>}
+    </section>}
+    {tab === "accounts" && <section className="admin-section">
+      <div className="admin-section-head"><div><p className="eyebrow">ACCOUNT & SUBSCRIPTION CONTROL</p><h2>الحسابات والاشتراكات</h2></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" /></div>
+      <div className="accounts-summary"><b>{filteredUsers.length}</b><span>حساب</span><span className="muted">إدارة المنح والإلغاء بتتم مباشرة وبصلاحيات المشرف.</span></div>
+      <div className="account-list">{filteredUsers.map((account) => {
+        const lessonCount = Object.values(account.lessonProgress || {}).filter(Boolean).length;
+        const labCount = Object.values(account.labProgress || {}).filter((item) => item?.status === "passed").length;
+        return <article className="account-row panel" key={account.id}><div className="account-identity"><span className="account-avatar">{(account.displayName || account.email || "?").slice(0, 1).toUpperCase()}</span><div><h3>{account.displayName || "بدون اسم"}</h3><p>{account.email}</p><small>انضم {formatDate(account.createdAt)} · {lessonCount} درس · {labCount} مختبر مجتاز</small></div></div>
+          <div className="grant-controls">{seedCourses.filter((course) => course.id.startsWith("level_")).map((course) => {
+            const hasAccess = isUnlocked(account, course.id);
+            const key = `${account.id}-${course.id}`;
+            return <button key={key} className={`grant-toggle ${hasAccess ? "granted" : ""}`} disabled={busyId === key || !user.emailVerified} onClick={() => accessAction(account, course.id, !hasAccess)}><span>{hasAccess ? "✓" : "+"}</span>{course.number} {hasAccess ? "مفتوح" : "منح"}</button>;
+          })}</div>
+          <button className="button button-quiet reset-button" disabled={busyId === account.id || !user.emailVerified} onClick={() => resetAttempts(account)}>إعادة محاولات المختبر</button>
+        </article>;
+      })}</div>
+    </section>}
+    {tab === "curriculum" && <section className="admin-section curriculum-admin">
+      <div className="admin-section-head"><div><p className="eyebrow">CURRICULUM CONFIGURATION</p><h2>إدارة المستويات والأسعار</h2></div><button className="button button-outline" onClick={seed} disabled={seedBusy}>{seedBusy ? "جاري التهيئة..." : "إنشاء البيانات الأولية"}</button></div>
+      <p className="muted">الأسعار غير محددة تلقائيًا. ضع سعرًا موجبًا بالجنيه المصري، والحفظ في Firestore لا يغيّر المدفوعات السابقة.</p>
+      <div className="price-grid">{courses.map((course) => <article className="price-card panel" key={course.id}><p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3><label>السعر بالجنيه المصري<input type="number" min="1" step="1" value={prices[course.id] ?? course.priceEgp ?? ""} onChange={(event) => setPrices({ ...prices, [course.id]: event.target.value })} placeholder="اكتب السعر" /></label><button className="button button-primary button-full" disabled={!user.emailVerified || busyId === course.id} onClick={() => changePrice(course.id)}>حفظ السعر</button></article>)}</div>
+      <div className="content-editor panel"><div className="admin-section-head"><div><p className="eyebrow">CONTENT EDITOR</p><h3>تحرير درس أو تحدي مختبر</h3></div><div className="editor-selects"><select value={editCollection} onChange={(event) => { setEditCollection(event.target.value); setEditId(""); setAddingContent(false); }}><option value="lessons">الدروس</option><option value="labs">المختبرات</option></select><select value={editId} onChange={(event) => { setEditId(event.target.value); setAddingContent(false); }}><option value="">اختار محتوى للتعديل</option>{contentItems.map((item) => <option key={item.id} value={item.id}>{levelName(item.levelId)} — {item.title}</option>)}</select><button className="button button-outline" onClick={() => { setAddingContent((value) => !value); setEditId(""); }} type="button">إضافة {editCollection === "lessons" ? "درس" : "مختبر"}</button></div></div>
+        {addingContent && <form className="stack-form content-create-form" onSubmit={addContent}>
+          <label>المستوى<select value={newLevelId} onChange={(event) => setNewLevelId(event.target.value)}>{seedCourses.filter((course) => course.id.startsWith("level_")).map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
+          <label>العنوان<input value={newTitle} onChange={(event) => setNewTitle(event.target.value)} maxLength="120" required /></label>
+          <label>{editCollection === "lessons" ? "هدف الدرس" : "وصف وتعليمات التحدي"}<textarea value={newText} onChange={(event) => setNewText(event.target.value)} rows="3" maxLength="2000" required /></label>
+          {editCollection === "labs" && <label>رمز التحقق<input value={newFlag} onChange={(event) => setNewFlag(event.target.value)} maxLength="80" required /></label>}
+          <button className="button button-primary" disabled={!user.emailVerified || busyId === "create-content"}>{busyId === "create-content" ? "جاري الإضافة..." : "إنشاء المحتوى"}</button>
+        </form>}
+        {chosenContent ? <form className="stack-form" onSubmit={saveContent}><label>العنوان<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} maxLength="120" required /></label><label>{editCollection === "lessons" ? "هدف الدرس" : "تعليمات المختبر"}<textarea value={editText} onChange={(event) => setEditText(event.target.value)} rows="4" maxLength="2000" required /></label><button className="button button-primary" disabled={!user.emailVerified || busyId === editId}>حفظ التعديل</button></form> : !addingContent && <p className="muted">اختار عنصرًا لبدء التعديل. يظل محتوى الشرح الكامل الأصلي محفوظًا.</p>}
+      </div>
+      <div className="safe-note">لا يتم إنشاء حسابات أو كلمات مرور من لوحة الإدارة. تفعيل الإدارة قائم على حساب Firebase موثّق، والقواعد يجب نشرها قبل استقبال طلبات حقيقية.</div>
+    </section>}
+  </main>;
+}
+
+function App() {
+  const page = routeFor(window.location.pathname);
+  const { courses, lessons, labs } = useAcademyData();
+  const { user, profile, authReady } = useAccount();
+  const [authOpen, setAuthOpen] = useState(false);
+  const [toastText, setToastText] = useState("");
+  const toast = useCallback((message) => { setToastText(message); window.setTimeout(() => setToastText(""), 3200); }, []);
+  const levelId = window.location.pathname.split("/")[2];
+
+  useEffect(() => {
+    document.body.classList.add("react-route");
+    return () => document.body.classList.remove("react-route");
+  }, []);
+
+  useEffect(() => {
+    if (isAdminUser(user) && user.emailVerified && db) {
+      seedAcademyIfNeeded().catch((error) => console.error("Initial academy seed failed.", error));
+    }
+  }, [user]);
+
+  if (page === "not-found") return <div className="academy-app"><AppHeader user={user} openAuth={() => setAuthOpen(true)} /><main className="page-wrap"><div className="panel"><h1>الصفحة مش موجودة</h1><a href="/courses">روح للمستويات</a></div></main></div>;
+
+  return <div className="academy-app">
+    <AppHeader user={user} openAuth={() => setAuthOpen(true)} />
+    {!firebaseConfigured && <div className="config-banner">وضع المعاينة: محتوى المنهج والمختبرات ظاهر، لكن تسجيل الدخول والدفع والحفظ يحتاج إعداد Firebase في <code>.env</code>.</div>}
+    {page === "courses" && <CourseCatalog courses={courses} lessons={lessons} labs={labs} profile={profile} user={user} />}
+    {page === "checkout" && <Checkout courses={courses} user={user} profile={profile} authReady={authReady} openAuth={() => setAuthOpen(true)} toast={toast} />}
+    {page === "learn" && <LearningWorkspace key={levelId} levelId={levelId} courses={courses} lessons={lessons} labs={labs} user={user} profile={profile} authReady={authReady} openAuth={() => setAuthOpen(true)} />}
+    {page === "admin" && <AdminPanel user={user} courses={courses} lessons={lessons} labs={labs} toast={toast} />}
+    <footer className="academy-footer"><span>CYBERFORGE ACADEMY <i>·</i> منصة تعلم دفاعية</span><span>كل الأوامر والبيانات في المختبرات افتراضية محلية.</span><a href="/#paths">المنهج التعليمي الأصلي</a></footer>
+    {authOpen && <AuthForm user={user} onClose={() => setAuthOpen(false)} toast={toast} />}
+    {toastText && <div className="toast-message" role="status">{toastText}</div>}
+  </div>;
+}
+
+function authMessage(error) {
+  const known = {
+    "auth/email-already-in-use": "البريد ده مسجل قبل كده. جرّب تسجيل الدخول.",
+    "auth/invalid-email": "صيغة البريد الإلكتروني مش صحيحة.",
+    "auth/weak-password": "اختار كلمة مرور أقوى من ٨ أحرف.",
+    "auth/invalid-credential": "البريد أو كلمة المرور مش صحيحة."
+  };
+  return known[error.code] || error.message || "تعذر إكمال العملية.";
+}
+function firebaseMessage(error) {
+  if (error.code === "permission-denied") return "الصلاحية مرفوضة من قواعد Firestore. راجع تسجيل الدخول وقواعد المشروع.";
+  if (error.code === "unavailable") return "خدمة Firebase غير متاحة مؤقتًا. حاول بعد شوية.";
+  return error.message || "حصل خطأ غير متوقع.";
+}
+function paymentStatus(status) {
+  return ({ pending: "معلق", approved: "معتمد", rejected: "مرفوض" })[status] || status;
+}
+function formatDate(value) {
+  if (!value) return "—";
+  const date = value.toDate ? value.toDate() : new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+export default App;

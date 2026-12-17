@@ -1,0 +1,191 @@
+import {
+  addDoc, collection, doc, getDoc, onSnapshot, query, runTransaction,
+  serverTimestamp, setDoc, updateDoc
+} from "firebase/firestore";
+import { db, ADMIN_EMAIL } from "./firebase";
+import { seedCourses, seedLabs, seedLessons } from "./seedData";
+
+export function watchAuth(callback) {
+  return onSnapshot(collection(db, "courses"), (snapshot) => {
+    const stored = new Map(snapshot.docs.map((item) => [item.id, item.data()]));
+    callback(seedCourses.map((course) => ({ ...course, ...(stored.get(course.id) || {}) })));
+  }, (error) => callback(seedCourses, error));
+}
+
+export function watchLessons(callback) {
+  return onSnapshot(collection(db, "lessons"), (snapshot) => {
+    const stored = new Map(snapshot.docs.map((item) => [item.id, { id: item.id, ...item.data() }]));
+    callback(seedLessons.map((lesson) => ({ ...lesson, ...(stored.get(lesson.id) || {}) })));
+  }, (error) => callback(seedLessons, error));
+}
+
+export function watchLabs(callback) {
+  return onSnapshot(collection(db, "labs"), (snapshot) => {
+    const stored = new Map(snapshot.docs.map((item) => [item.id, { id: item.id, ...item.data() }]));
+    callback(seedLabs.map((lab) => ({ ...lab, ...(stored.get(lab.id) || {}) })));
+  }, (error) => callback(seedLabs, error));
+}
+
+export function ensureUserProfile(user) {
+  const ref = doc(db, "users", user.uid);
+  return getDoc(ref).then((snapshot) => {
+    if (!snapshot.exists()) {
+      return setDoc(ref, {
+        email: user.email || "",
+        displayName: user.displayName || "",
+        createdAt: serverTimestamp(),
+        lessonProgress: {},
+        labProgress: {}
+      });
+    }
+    return undefined;
+  });
+}
+
+export async function seedAcademyIfNeeded() {
+  const writes = [
+    ...seedCourses.map((item) => ["courses", item]),
+    ...seedLessons.map((item) => ["lessons", item]),
+    ...seedLabs.map((item) => ["labs", item])
+  ];
+  for (const [collectionName, item] of writes) {
+    const ref = doc(db, collectionName, item.id);
+    const current = await getDoc(ref);
+    if (!current.exists()) {
+      const { id, ...data } = item;
+      await setDoc(ref, data);
+    }
+  }
+}
+
+export function createPaymentRequest(user, level, senderInfo, referenceNote) {
+  return addDoc(collection(db, "payments"), {
+    userId: user.uid,
+    userEmail: user.email || "",
+    userName: user.displayName || "",
+    levelId: level.id,
+    amount: level.priceEgp,
+    senderInfo: senderInfo.trim(),
+    referenceNote: referenceNote.trim(),
+    status: "pending",
+    createdAt: serverTimestamp()
+  });
+}
+
+export function watchPayment(paymentId, callback) {
+  return onSnapshot(doc(db, "payments", paymentId), (snapshot) => {
+    callback(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null);
+  });
+}
+
+export function watchAllPayments(callback) {
+  return onSnapshot(query(collection(db, "payments")), (snapshot) => {
+    callback(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+  });
+}
+
+export function watchAllUsers(callback) {
+  return onSnapshot(collection(db, "users"), (snapshot) => {
+    callback(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+  });
+}
+
+export async function decidePayment(paymentId, decision, adminEmail) {
+  const paymentRef = doc(db, "payments", paymentId);
+  await runTransaction(db, async (transaction) => {
+    const paymentSnapshot = await transaction.get(paymentRef);
+    if (!paymentSnapshot.exists()) throw new Error("طلب الدفع غير موجود.");
+    const payment = paymentSnapshot.data();
+    if (payment.status !== "pending") throw new Error("تمت مراجعة هذا الطلب بالفعل.");
+    const update = { status: decision, reviewedAt: serverTimestamp(), reviewedBy: adminEmail };
+    if (decision === "approved") {
+      const userRef = doc(db, "users", payment.userId);
+      const userSnapshot = await transaction.get(userRef);
+      if (!userSnapshot.exists()) throw new Error("حساب الطالب غير موجود.");
+      const profile = userSnapshot.data();
+      const unlocked = new Set(profile.unlockedLevels || []);
+      const subscriptionMap = { ...(profile.subscriptions || {}) };
+      const levelIds = payment.levelId === "bundle_all"
+        ? ["level_1", "level_2", "level_3"]
+        : [payment.levelId];
+      for (const levelId of levelIds) {
+        unlocked.add(levelId);
+        subscriptionMap[levelId] = { active: true, paymentId, approvedAt: new Date().toISOString() };
+      }
+      if (payment.levelId === "bundle_all") {
+        unlocked.add("bundle_all");
+        subscriptionMap.bundle_all = { active: true, paymentId };
+      }
+      transaction.update(userRef, {
+        unlockedLevels: [...unlocked],
+        subscriptions: subscriptionMap,
+        subscribedAt: serverTimestamp()
+      });
+    }
+    transaction.update(paymentRef, update);
+  });
+}
+
+export async function setLevelAccess(userId, levelId, grant) {
+  const ref = doc(db, "users", userId);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error("حساب الطالب غير موجود.");
+    const data = snapshot.data();
+    const unlocked = new Set(data.unlockedLevels || []);
+    const subscriptions = { ...(data.subscriptions || {}) };
+    const levels = levelId === "bundle_all" ? ["level_1", "level_2", "level_3"] : [levelId];
+    for (const id of levels) {
+      if (grant) {
+        unlocked.add(id);
+        subscriptions[id] = { active: true, grantedManually: true, updatedAt: new Date().toISOString() };
+      } else {
+        unlocked.delete(id);
+        delete subscriptions[id];
+        unlocked.delete("bundle_all");
+        delete subscriptions.bundle_all;
+      }
+    }
+    transaction.update(ref, {
+      unlockedLevels: [...unlocked],
+      subscriptions,
+      ...(grant ? { subscribedAt: serverTimestamp() } : {})
+    });
+  });
+}
+
+export function resetStudentLabAttempts(userId) {
+  return updateDoc(doc(db, "users", userId), { labProgress: {} });
+}
+
+export function saveLessonCompletion(userId, lessonId) {
+  return updateDoc(doc(db, "users", userId), { [`lessonProgress.${lessonId}`]: true });
+}
+
+export function saveLabResult(userId, labId, result) {
+  return updateDoc(doc(db, "users", userId), { [`labProgress.${labId}`]: result });
+}
+
+export async function saveCoursePrice(courseId, priceEgp) {
+  const ref = doc(db, "courses", courseId);
+  const existing = await getDoc(ref);
+  if (existing.exists()) return setDoc(ref, { priceEgp }, { merge: true });
+  const seed = seedCourses.find((item) => item.id === courseId);
+  if (!seed) throw new Error("المستوى غير موجود.");
+  const { id, ...course } = seed;
+  return setDoc(ref, { ...course, priceEgp });
+}
+
+export async function saveEditableContent(collectionName, itemId, patch) {
+  if (!["lessons", "labs"].includes(collectionName)) throw new Error("نوع المحتوى غير مسموح.");
+  return setDoc(doc(db, collectionName, itemId), patch, { merge: true });
+}
+
+export async function createEditableContent(collectionName, content) {
+  if (!["lessons", "labs"].includes(collectionName)) throw new Error("نوع المحتوى غير مسموح.");
+  return addDoc(collection(db, collectionName), content);
+}
+
+export function isAdminUser(user) {
+  return Boolean(user && user.email?.toLowerCase() === ADMIN_EMAIL);
+}

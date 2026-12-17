@@ -16,6 +16,39 @@ npm run build
 npm run preview
 ```
 
+## تجهيز تطبيق Android وتوقيع APK
+
+المشروع يستخدم Capacitor لتغليف واجهة Vite الحالية كتطبيق Android؛ لا تضع كلمات المرور أو ملف keystore في المحادثة أو Git.
+
+1. ثبّت Android Studio مع Android SDK، وتأكد من وجود Java/JDK المناسب لإصدار Android Gradle Plugin المستخدم.
+2. انسخ `.android-signing.properties.example` إلى `.android-signing.properties` في جذر المشروع. هذا هو الملف المحلي الذي تضع فيه القيم التالية:
+   - `storeFile`: مسار ملف keystore؛ المسار النسبي محسوب من جذر المشروع.
+   - `storePassword`: كلمة مرور ملف keystore.
+   - `keyAlias`: اسم المفتاح داخل keystore.
+   - `keyPassword`: كلمة مرور المفتاح.
+3. أنشئ keystore جديدًا محليًا من جذر المشروع عند الحاجة. سيطلب `keytool` كلمات المرور تفاعليًا؛ لا تضفها إلى الأمر:
+
+   ```powershell
+   keytool -genkeypair -v -keystore android-release-key.jks -alias cyberforge-upload -keyalg RSA -keysize 2048 -validity 10000
+   ```
+
+   حدّث `storeFile` و`keyAlias` في ملف الإعدادات المحلي ليطابقا القيم التي اخترتها. احتفظ بنسخة احتياطية آمنة من keystore وكلمات مروره؛ فقدانها يمنع تحديث التطبيق بنفس هوية التوقيع.
+4. ابنِ نسخة الويب وانسخها إلى مشروع Android:
+
+   ```powershell
+   npm run android:sync
+   ```
+
+5. أنشئ APK إصدار موقّع:
+
+   ```powershell
+   .\android\gradlew.bat -p android assembleRelease
+   ```
+
+   الملف الناتج يكون في `android\app\build\outputs\apk\release\app-release.apk`. يمكن فتح المشروع في Android Studio باستخدام `npm run android:open`.
+
+الملف `.android-signing.properties` وملفات `*.jks` و`*.keystore` مستثناة من Git. القالب وحده آمن للمشاركة؛ استبدل كل قيمة `REPLACE_...` محليًا ولا ترفع ملف الإعدادات الفعلي أو keystore. لا تخلط بين مفاتيح توقيع Android وإعدادات Firebase Web الموجودة في `.env`.
+
 ## إعداد Firebase
 
 يلزم إعداد Firebase خاص بالمشروع قبل تسجيل الحسابات أو حفظ التقدم أو استقبال طلبات الدفع:

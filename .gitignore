@@ -4,3 +4,10 @@ dist/
 .env.local
 .env.*.local
 .firebase/
+
+# Android release signing material (never commit passwords or private keys)
+.android-signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx

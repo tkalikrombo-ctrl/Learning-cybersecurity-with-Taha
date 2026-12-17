@@ -7,6 +7,7 @@ export const seedCourses = [
     targetRole: "متعلم أمن معلومات مبتدئ",
     focus: "Linux CLI، TCP/IP وOSI، DNS وHTTP/TLS، الجدران النارية، والنظافة الدفاعية.",
     priceEgp: 250,
+    pricingVersion: 2,
     learningJourney: [
       { title: "ابدأ من جهازك", detail: "لينكس وصلاحيات الملفات بأسلوب بسيط." },
       { title: "اكتشف رحلة البيانات", detail: "افهم الشبكة وDNS وHTTPS خطوة خطوة." },
@@ -24,7 +25,8 @@ export const seedCourses = [
     subtitle: "Offensive Security & Web Testing",
     targetRole: "مراجع تطبيقات ويب ضمن نطاق مصرح",
     focus: "مفاهيم OWASP، مراجعة الكود، حدود المصادقة والتفويض، ومعالجة العيوب.",
-    priceEgp: 400,
+    priceEgp: 250,
+    pricingVersion: 2,
     learningJourney: [
       { title: "افهم التطبيق", detail: "تتبّع الطلب من المتصفح إلى الخادم." },
       { title: "لاحظ الخلل بأمان", detail: "اكتشف أخطاء الإدخال والعرض في أمثلة محلية." },
@@ -42,7 +44,8 @@ export const seedCourses = [
     subtitle: "SOC, Threat Hunting & Incident Response",
     targetRole: "محلل SOC مبتدئ",
     focus: "تحليل سجلات SIEM، فرز التصيد والبرمجيات الضارة، ATT&CK، واحتواء الحوادث.",
-    priceEgp: 600,
+    priceEgp: 250,
+    pricingVersion: 2,
     learningJourney: [
       { title: "اقرأ الإشارات", detail: "رتّب السجلات والتنبيهات في خط زمني." },
       { title: "اربط الأدلة", detail: "ميّز المؤشرات عن الاستنتاجات المتسرعة." },
@@ -54,13 +57,28 @@ export const seedCourses = [
     labIds: ["lab-level3-triage", "lab-level3-response"]
   },
   {
+    id: "bundle_2",
+    number: "02",
+    title: "اختار مستويين",
+    subtitle: "Two-Level Learning Bundle",
+    targetRole: "مسار تعلّم مرن من اختيارك",
+    focus: "اختار أي مستويين من الثلاثة، وادرسهم بالترتيب اللي يناسب هدفك.",
+    priceEgp: 400,
+    pricingVersion: 2,
+    active: true,
+    accent: "blue",
+    lessonIds: [],
+    labIds: []
+  },
+  {
     id: "bundle_all",
     number: "∞",
     title: "الباقة الكاملة — المستويات الثلاثة",
     subtitle: "All Levels Bundle",
     targetRole: "مسار تدريبي كامل من الأساسيات إلى SOC",
     focus: "افتح كل المستويات والدروس والمختبرات في اشتراك واحد.",
-    priceEgp: null,
+    priceEgp: 600,
+    pricingVersion: 2,
     active: true,
     accent: "gold",
     lessonIds: [],

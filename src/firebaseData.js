@@ -16,7 +16,8 @@ export function watchAuth(callback) {
       return {
         ...course,
         ...savedCourse,
-        priceEgp: Number.isFinite(savedCourse.priceEgp) && savedCourse.priceEgp > 0
+        priceEgp: savedCourse.pricingVersion === course.pricingVersion
+          && Number.isFinite(savedCourse.priceEgp) && savedCourse.priceEgp > 0
           ? savedCourse.priceEgp
           : course.priceEgp
       };
@@ -91,21 +92,21 @@ export async function seedAcademyIfNeeded() {
     if (!current.exists()) {
       const { id, ...data } = item;
       await setDoc(ref, data);
-    } else if (collectionName === "courses") {
-      const savedPrice = current.data().priceEgp;
-      if ((!Number.isFinite(savedPrice) || savedPrice <= 0) && Number.isFinite(item.priceEgp) && item.priceEgp > 0) {
-        await updateDoc(ref, { priceEgp: item.priceEgp });
+    } else if (collectionName === "courses" && current.data().pricingVersion !== item.pricingVersion) {
+      if (Number.isFinite(item.priceEgp) && item.priceEgp > 0) {
+        await updateDoc(ref, { priceEgp: item.priceEgp, pricingVersion: item.pricingVersion });
       }
     }
   }
 }
 
-export function createPaymentRequest(user, level, senderInfo, referenceNote) {
+export function createPaymentRequest(user, level, selectedLevels, senderInfo, referenceNote) {
   return addDoc(collection(db, "payments"), {
     userId: user.uid,
     userEmail: user.email || "",
     userName: user.displayName || "",
     levelId: level.id,
+    selectedLevels,
     amount: level.priceEgp,
     senderInfo: senderInfo.trim(),
     referenceNote: referenceNote.trim(),
@@ -149,14 +150,27 @@ export async function decidePayment(paymentId, decision, adminEmail) {
       const subscriptionMap = { ...(profile.subscriptions || {}) };
       const levelIds = payment.levelId === "bundle_all"
         ? ["level_1", "level_2", "level_3"]
-        : [payment.levelId];
+        : payment.levelId === "bundle_2"
+          ? payment.selectedLevels
+          : [payment.levelId];
+      if (!Array.isArray(levelIds) || levelIds.length === 0 || levelIds.some((id) => !["level_1", "level_2", "level_3"].includes(id))) {
+        throw new Error("اختيارات المستويات في طلب الدفع غير صالحة.");
+      }
+      if (payment.levelId === "bundle_2" && (levelIds.length !== 2 || new Set(levelIds).size !== 2)) {
+        throw new Error("باقة المستويين لازم تحتوي على مستويين مختلفين بالضبط.");
+      }
       for (const levelId of levelIds) {
         unlocked.add(levelId);
-        subscriptionMap[levelId] = { active: true, paymentId, approvedAt: new Date().toISOString() };
+        subscriptionMap[levelId] = {
+          active: true,
+          paymentId,
+          packageId: payment.levelId,
+          approvedAt: new Date().toISOString()
+        };
       }
-      if (payment.levelId === "bundle_all") {
-        unlocked.add("bundle_all");
-        subscriptionMap.bundle_all = { active: true, paymentId };
+      if (payment.levelId === "bundle_all" || payment.levelId === "bundle_2") {
+        unlocked.add(payment.levelId);
+        subscriptionMap[payment.levelId] = { active: true, paymentId };
       }
       transaction.update(userRef, {
         unlockedLevels: [...unlocked],

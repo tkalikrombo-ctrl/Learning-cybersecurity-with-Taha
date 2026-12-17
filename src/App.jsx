@@ -4,7 +4,7 @@ import {
 } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
-  ADMIN_EMAIL, auth, db, firebaseConfigured, googleProvider, INSTAPAY_URL, PAYMENT_PHONE, WALLET_METHODS
+  ADMIN_EMAIL, auth, db, firebaseConfigured, googleProvider, INSTAPAY_URL, PAYMENT_PHONE, TELEGRAM_URL, WALLET_METHODS, WHATSAPP_URL
 } from "./firebase";
 import {
   createEditableContent, createPaymentRequest, decidePayment, ensureUserProfile, isAdminUser, resetStudentLabAttempts,
@@ -212,6 +212,27 @@ function CourseCatalog({ courses, lessons, labs, profile, user }) {
             </article>;
           })}
         </div>
+        <div className="offer-grid" aria-label="عروض الاشتراك والتدريب المباشر">
+          {courses.filter((item) => item.id === "bundle_2" || item.id === "bundle_all").map((offer) => (
+            <article className={`offer-card panel ${offer.id === "bundle_all" ? "offer-featured" : ""}`} key={offer.id}>
+              <p className="eyebrow">{offer.id === "bundle_all" ? "ALL ACCESS" : "CHOOSE YOUR PATH"}</p>
+              <h3>{offer.title}</h3>
+              <p>{offer.focus}</p>
+              <strong>{money(offer.priceEgp)}</strong>
+              <a className="button button-outline button-full" href={`/checkout?level=${offer.id}`}>اشترك في {offer.id === "bundle_all" ? "المستويات الثلاثة" : "مستويين"} <span>←</span></a>
+            </article>
+          ))}
+          <article className="offer-card panel coaching-card">
+            <p className="eyebrow">LIVE 1:1 MENTORING</p>
+            <h3>تدريب مباشر مع تواصل شخصي</h3>
+            <p>جلسات تعلّم مباشرة ومتابعة شخصية. تواصل لتنسيق المحتوى والمواعيد قبل الدفع.</p>
+            <strong>١٬٦٠٠ ج.م</strong>
+            <div className="coaching-links">
+              <a className="button button-primary" href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer">واتساب</a>
+              <a className="button button-outline" href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">تيليجرام</a>
+            </div>
+          </article>
+        </div>
       </section>
       {!user && <section className="notice-strip"><span>◈</span><p>سجّل الدخول علشان تحفظ تقدمك وطلبات الاشتراك. كل التدريب العملي هنا محاكاة ببيانات مصطنعة.</p></section>}
     </>
@@ -228,6 +249,15 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const level = courses.find((item) => item.id === levelParam());
+  const [selectedLevels, setSelectedLevels] = useState([]);
+  const isTwoLevelBundle = level?.id === "bundle_2";
+  const individualLevels = courses.filter((item) => item.id.startsWith("level_"));
+
+  useEffect(() => {
+    if (level?.id === "bundle_all") setSelectedLevels(individualLevels.map((item) => item.id));
+    else if (level?.id?.startsWith("level_")) setSelectedLevels([level.id]);
+    else setSelectedLevels([]);
+  }, [level?.id]);
 
   useEffect(() => {
     if (!paymentId || !db) return undefined;
@@ -236,17 +266,30 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
 
   useEffect(() => {
     if (payment?.status === "approved" && payment.levelId) {
-      const target = payment.levelId === "bundle_all" ? "level_1" : payment.levelId;
+      const target = payment.selectedLevels?.[0] || (payment.levelId === "bundle_all" || payment.levelId === "bundle_2" ? "level_1" : payment.levelId);
       window.location.replace(`/learn/${target}`);
     }
   }, [payment]);
 
+  function toggleLevel(levelId) {
+    setSelectedLevels((current) => current.includes(levelId)
+      ? current.filter((id) => id !== levelId)
+      : current.length < 2 ? [...current, levelId] : current);
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (!user || !level) return;
+    if (isTwoLevelBundle && selectedLevels.length !== 2) {
+      setError("اختار مستويين بالضبط علشان تكمل الاشتراك.");
+      return;
+    }
     setSending(true); setError("");
     try {
-      const result = await createPaymentRequest(user, level, senderInfo, referenceNote);
+      const levelsToUnlock = level.id === "bundle_all"
+        ? individualLevels.map((item) => item.id)
+        : isTwoLevelBundle ? selectedLevels : [level.id];
+      const result = await createPaymentRequest(user, level, levelsToUnlock, senderInfo, referenceNote);
       setPaymentId(result.id);
       const next = new URL(window.location.href);
       next.searchParams.set("payment", result.id);
@@ -278,6 +321,15 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
       <p className="muted">التحويل يدوي، وتفعيل المستوى بيتم بعد مراجعة المشرف للطلب.</p>
       <div className="panel checkout-panel">
         <div className="checkout-course"><span className="tier-index">{level.number}</span><div><small>{level.subtitle}</small><h2>{level.title}</h2></div><strong>{money(level.priceEgp)}</strong></div>
+        {isTwoLevelBundle && <fieldset className="level-picker">
+          <legend>اختار مستويين للدراسة</legend>
+          <p>السعر ٤٠٠ ج.م للمستويين معًا. اختار مستويين بالضبط.</p>
+          {individualLevels.map((item) => <label key={item.id}>
+            <input type="checkbox" checked={selectedLevels.includes(item.id)} onChange={() => toggleLevel(item.id)} disabled={!selectedLevels.includes(item.id) && selectedLevels.length >= 2} />
+            <span><b>{item.number} — {item.title}</b><small>{item.targetRole}</small></span>
+          </label>)}
+          <small className="selection-count">{selectedLevels.length} من ٢ مستويات مختارة</small>
+        </fieldset>}
         <div className="payment-methods"><span className="payment-icon">↗</span><div><b>وسائل الدفع</b><small>{WALLET_METHODS}</small></div></div>
         <a className="button button-primary button-full instapay-button" href={INSTAPAY_URL} target="_blank" rel="noopener noreferrer">⚡ الدفع المباشر عبر InstaPay <span>↗</span></a>
         <div className="number-copy"><div><small>رقم الاستلام / InstaPay</small><strong dir="ltr">{PAYMENT_PHONE}</strong></div><button className="button button-outline" onClick={copyNumber}>{copied ? "اتنسخ ✓" : "نسخ الرقم"}</button></div>
@@ -288,7 +340,7 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
           <label>مرجع التحويل / آخر ٤ أرقام <span className="muted">(اختياري)</span><input value={referenceNote} onChange={(event) => setReferenceNote(event.target.value)} maxLength="120" placeholder="اكتب مرجع يساعدنا في المطابقة" /></label>
           {(!Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0) && <div className="inline-warning">السعر غير متاح حاليًا. تواصل مع إدارة المنصة.</div>}
           {error && <p className="inline-error">{error}</p>}
-          <button className="button button-primary button-full" disabled={sending || !Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0}>
+          <button className="button button-primary button-full" disabled={sending || (isTwoLevelBundle && selectedLevels.length !== 2) || !Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0}>
             {sending ? "بنبعت الطلب..." : "✅ أتممت التحويل — تأكيد الطلب"}
           </button>
         </form>}
@@ -574,7 +626,7 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
       <div className="filter-row"><div className="segmented">{[["pending", "معلقة"], ["approved", "معتمدة"], ["rejected", "مرفوضة"], ["all", "الكل"]].map(([id, title]) => <button className={statusFilter === id ? "selected" : ""} onClick={() => setStatusFilter(id)} key={id}>{title}</button>)}</div><select value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}><option value="all">كل المستويات</option>{seedCourses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></div>
       {filteredPayments.length === 0 ? <div className="empty-panel">مفيش طلبات بالحالة دي لحد دلوقتي.</div> : <div className="payment-list">{filteredPayments.map((item) => <article className="payment-row panel" key={item.id}>
         <div className="payment-row-head"><div><span className={`status-pill status-${item.status}`}>{paymentStatus(item.status)}</span><h3>{item.userName || "متعلم"}</h3><p>{item.userEmail}</p></div><strong>{money(item.amount)}</strong></div>
-        <div className="payment-details"><div><small>المستوى</small><b>{levelName(item.levelId)}</b></div><div><small>رقم المرسل / IPA</small><b dir="ltr">{item.senderInfo}</b></div><div><small>مرجع التحويل</small><b>{item.referenceNote || "—"}</b></div><div><small>تاريخ الطلب</small><b>{formatDate(item.createdAt)}</b></div></div>
+        <div className="payment-details"><div><small>الباقة</small><b>{levelName(item.levelId)}</b></div><div><small>المستويات المطلوبة</small><b>{(item.selectedLevels || [item.levelId]).map(levelName).join("، ")}</b></div><div><small>رقم المرسل / IPA</small><b dir="ltr">{item.senderInfo}</b></div><div><small>مرجع التحويل</small><b>{item.referenceNote || "—"}</b></div><div><small>تاريخ الطلب</small><b>{formatDate(item.createdAt)}</b></div></div>
         {item.status === "pending" && <div className="row-actions"><button className="button button-primary" disabled={busyId === item.id || !user.emailVerified} onClick={() => paymentAction(item, "approved")}>✓ تأكيد وتفعيل الدراسة</button><button className="button button-danger" disabled={busyId === item.id || !user.emailVerified} onClick={() => paymentAction(item, "rejected")}>رفض الطلب</button></div>}
       </article>)}</div>}
     </section>}
@@ -596,8 +648,8 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
     </section>}
     {tab === "curriculum" && <section className="admin-section curriculum-admin">
       <div className="admin-section-head"><div><p className="eyebrow">CURRICULUM CONFIGURATION</p><h2>إدارة المستويات والأسعار</h2></div><button className="button button-outline" onClick={seed} disabled={seedBusy}>{seedBusy ? "جاري التهيئة..." : "إنشاء البيانات الأولية"}</button></div>
-      <p className="muted">الأسعار الحالية: المستوى الأول ٢٥٠ ج.م، الثاني ٤٠٠ ج.م، والثالث ٦٠٠ ج.م. يمكن تعديلها إداريًا عند الحاجة؛ التغيير لا يعدّل الطلبات السابقة.</p>
-      <div className="price-grid">{courses.filter((course) => course.id.startsWith("level_")).map((course) => <article className="price-card panel" key={course.id}><p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3><label>السعر بالجنيه المصري<input type="number" min="1" step="1" value={prices[course.id] ?? course.priceEgp ?? ""} onChange={(event) => setPrices({ ...prices, [course.id]: event.target.value })} placeholder="اكتب السعر" /></label><button className="button button-primary button-full" disabled={!user.emailVerified || busyId === course.id} onClick={() => changePrice(course.id)}>حفظ السعر</button></article>)}</div>
+      <p className="muted">الأسعار الافتراضية: المستوى الواحد ٢٥٠ ج.م، اختيار مستويين ٤٠٠ ج.م، والمستويات الثلاثة ٦٠٠ ج.م. يمكن تعديل أسعار المنتجات إداريًا؛ التغيير لا يعدّل الطلبات السابقة.</p>
+      <div className="price-grid">{courses.filter((course) => course.id.startsWith("level_") || course.id === "bundle_2" || course.id === "bundle_all").map((course) => <article className="price-card panel" key={course.id}><p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3><label>السعر بالجنيه المصري<input type="number" min="1" step="1" value={prices[course.id] ?? course.priceEgp ?? ""} onChange={(event) => setPrices({ ...prices, [course.id]: event.target.value })} placeholder="اكتب السعر" /></label><button className="button button-primary button-full" disabled={!user.emailVerified || busyId === course.id} onClick={() => changePrice(course.id)}>حفظ السعر</button></article>)}</div>
       <div className="content-editor panel"><div className="admin-section-head"><div><p className="eyebrow">CONTENT EDITOR</p><h3>تحرير درس أو تحدي مختبر</h3></div><div className="editor-selects"><select value={editCollection} onChange={(event) => { setEditCollection(event.target.value); setEditId(""); setAddingContent(false); }}><option value="lessons">الدروس</option><option value="labs">المختبرات</option></select><select value={editId} onChange={(event) => { setEditId(event.target.value); setAddingContent(false); }}><option value="">اختار محتوى للتعديل</option>{contentItems.map((item) => <option key={item.id} value={item.id}>{levelName(item.levelId)} — {item.title}</option>)}</select><button className="button button-outline" onClick={() => { setAddingContent((value) => !value); setEditId(""); }} type="button">إضافة {editCollection === "lessons" ? "درس" : "مختبر"}</button></div></div>
         {addingContent && <form className="stack-form content-create-form" onSubmit={addContent}>
           <label>المستوى<select value={newLevelId} onChange={(event) => setNewLevelId(event.target.value)}>{seedCourses.filter((course) => course.id.startsWith("level_")).map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>

@@ -12,7 +12,25 @@ service cloud.firestore {
     }
 
     function validLevel(levelId) {
-      return levelId in ['level_1', 'level_2', 'level_3', 'bundle_all'];
+      return levelId in ['level_1', 'level_2', 'level_3', 'bundle_2', 'bundle_all'];
+    }
+
+    function validSelection(levelId, selectedLevels) {
+      return selectedLevels is list
+        && selectedLevels.size() >= 1
+        && selectedLevels.size() <= 3
+        && selectedLevels.hasOnly(['level_1', 'level_2', 'level_3'])
+        && (
+          (levelId in ['level_1', 'level_2', 'level_3']
+            && selectedLevels.size() == 1
+            && selectedLevels.hasAll([levelId]))
+          || (levelId == 'bundle_2'
+            && selectedLevels.size() == 2
+            && selectedLevels[0] != selectedLevels[1])
+          || (levelId == 'bundle_all'
+            && selectedLevels.size() == 3
+            && selectedLevels.hasAll(['level_1', 'level_2', 'level_3']))
+        );
     }
 
     match /courses/{courseId} {
@@ -78,11 +96,11 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
-          'userId', 'userEmail', 'userName', 'levelId', 'amount',
+          'userId', 'userEmail', 'userName', 'levelId', 'selectedLevels', 'amount',
           'senderInfo', 'referenceNote', 'status', 'createdAt'
         ])
         && request.resource.data.keys().hasAll([
-          'userId', 'userEmail', 'userName', 'levelId', 'amount',
+          'userId', 'userEmail', 'userName', 'levelId', 'selectedLevels', 'amount',
           'senderInfo', 'referenceNote', 'status', 'createdAt'
         ])
         && request.resource.data.userId == request.auth.uid
@@ -90,6 +108,7 @@ service cloud.firestore {
         && request.resource.data.userName is string
         && request.resource.data.userName.size() <= 80
         && validLevel(request.resource.data.levelId)
+        && validSelection(request.resource.data.levelId, request.resource.data.selectedLevels)
         && request.resource.data.amount is number
         && request.resource.data.amount > 0
         && request.resource.data.senderInfo is string

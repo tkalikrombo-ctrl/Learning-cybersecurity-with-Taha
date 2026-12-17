@@ -195,7 +195,7 @@ function CourseCatalog({ courses, lessons, labs, profile, user }) {
         </div>
       </section>
       <section className="tier-section" id="tiers">
-        <div className="section-title"><div><p className="eyebrow">LEARNING PATHS / 01—03</p><h2>اختار نقطة البداية</h2></div><p>كل مستوى مستقل، أو افتح المسار كله بالباقة الكاملة.</p></div>
+        <div className="section-title"><div><p className="eyebrow">THREE LEVELS / YOUR NEXT STEP</p><h2>رحلتك من الفضول للاحتراف</h2></div><p>٣ مستويات واضحة؛ كل واحد متقسم لمحطات قصيرة تخليك فاهم بتتعلم إيه والخطوة الجاية فين.</p></div>
         <div className="tier-grid">
           {courses.filter((item) => item.id.startsWith("level_")).map((course) => {
             const owned = isUnlocked(profile, course.id);
@@ -203,6 +203,7 @@ function CourseCatalog({ courses, lessons, labs, profile, user }) {
               <div className="tier-card-top"><span className="tier-index">{course.number}</span><span className="tier-state">{owned ? "مفتوح ✓" : "اشتراك مستقل"}</span></div>
               <p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3>
               <p className="tier-focus">{course.focus}</p>
+              <div className="journey-preview"><span className="journey-label">محطات التعلّم</span>{course.learningJourney?.map((step, index) => <div className="journey-step" key={step.title}><span>{String(index + 1).padStart(2, "0")}</span><div><b>{step.title}</b><small>{step.detail}</small></div></div>)}</div>
               <div className="tier-role"><span>المسار الوظيفي</span><b>{course.targetRole}</b></div>
               <div className="tier-stats"><span><b>{lessons.filter((item) => item.levelId === course.id).length}</b> درس</span><span><b>{labs.filter((item) => item.levelId === course.id).length}</b> مختبر</span><strong>{money(course.priceEgp)}</strong></div>
               {owned
@@ -211,13 +212,6 @@ function CourseCatalog({ courses, lessons, labs, profile, user }) {
             </article>;
           })}
         </div>
-        {courses.find((item) => item.id === "bundle_all") && <article className="bundle-card">
-          <div className="bundle-mark">∞</div><div><p className="eyebrow">FULL ACADEMY ACCESS</p><h3>{courses.find((item) => item.id === "bundle_all").title}</h3><p>افتح المستويات الثلاثة والمختبرات الحالية وأي محتوى جديد مرتبط بالمسار.</p></div>
-          <strong>{money(courses.find((item) => item.id === "bundle_all").priceEgp)}</strong>
-          {isUnlocked(profile, "level_1") && isUnlocked(profile, "level_2") && isUnlocked(profile, "level_3")
-            ? <a className="button button-outline" href="/learn/level_1">دخول المسار</a>
-            : <a className="button button-primary" href="/checkout?level=bundle_all">افتح الكل</a>}
-        </article>}
       </section>
       {!user && <section className="notice-strip"><span>◈</span><p>سجّل الدخول علشان تحفظ تقدمك وطلبات الاشتراك. كل التدريب العملي هنا محاكاة ببيانات مصطنعة.</p></section>}
     </>
@@ -292,7 +286,7 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
         {user && !paymentId && <form className="stack-form payment-form" onSubmit={submit}>
           <label>رقم المرسل أو عنوان InstaPay (IPA)<input value={senderInfo} onChange={(event) => setSenderInfo(event.target.value)} minLength="3" maxLength="120" required placeholder="الرقم أو العنوان المستخدم في التحويل" /></label>
           <label>مرجع التحويل / آخر ٤ أرقام <span className="muted">(اختياري)</span><input value={referenceNote} onChange={(event) => setReferenceNote(event.target.value)} maxLength="120" placeholder="اكتب مرجع يساعدنا في المطابقة" /></label>
-          {level.priceEgp == null && <div className="inline-warning">السعر لسه ما اتحددش. المشرف هيضبطه من لوحة الإدارة قبل فتح الطلبات.</div>}
+          {(!Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0) && <div className="inline-warning">السعر غير متاح حاليًا. تواصل مع إدارة المنصة.</div>}
           {error && <p className="inline-error">{error}</p>}
           <button className="button button-primary button-full" disabled={sending || !Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0}>
             {sending ? "بنبعت الطلب..." : "✅ أتممت التحويل — تأكيد الطلب"}
@@ -418,7 +412,7 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
   const allowed = isUnlocked(profile, levelId) || isAdminUser(user);
   if (!authReady) return <main className="page-wrap"><div className="loading-panel">بنتأكد من حسابك...</div></main>;
   if (!user) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><h1>سجّل دخولك الأول</h1><p>التقدم والمختبرات بيتحفظوا في حسابك، فمحتاجين تسجيل دخول.</p><button className="button button-primary" onClick={openAuth}>دخول المتعلم</button></div></main>;
-  if (!allowed) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><p className="eyebrow">LEVEL LOCKED</p><h1>المستوى ده محتاج اشتراك</h1><p>للوصول إلى <b>{levelName(levelId)}</b> اشترك فيه أو افتح الباقة الكاملة.</p><div className="hero-actions"><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك في المستوى</a><a className="button button-outline" href="/checkout?level=bundle_all">افتح الباقة الكاملة</a></div></div></main>;
+  if (!allowed) return <main className="page-wrap narrow"><div className="panel gated-panel"><span className="lock-icon">⌑</span><p className="eyebrow">LEVEL LOCKED</p><h1>المستوى ده محتاج اشتراك</h1><p>للوصول إلى <b>{levelName(levelId)}</b> اشترك في المستوى المطلوب وابدأ رحلتك.</p><div className="hero-actions"><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك في المستوى</a></div></div></main>;
   if (!course) return <main className="page-wrap"><div className="panel"><h1>المستوى غير موجود</h1><a href="/courses">المستويات</a></div></main>;
 
   async function completeLesson() {
@@ -602,8 +596,8 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
     </section>}
     {tab === "curriculum" && <section className="admin-section curriculum-admin">
       <div className="admin-section-head"><div><p className="eyebrow">CURRICULUM CONFIGURATION</p><h2>إدارة المستويات والأسعار</h2></div><button className="button button-outline" onClick={seed} disabled={seedBusy}>{seedBusy ? "جاري التهيئة..." : "إنشاء البيانات الأولية"}</button></div>
-      <p className="muted">الأسعار غير محددة تلقائيًا. ضع سعرًا موجبًا بالجنيه المصري، والحفظ في Firestore لا يغيّر المدفوعات السابقة.</p>
-      <div className="price-grid">{courses.map((course) => <article className="price-card panel" key={course.id}><p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3><label>السعر بالجنيه المصري<input type="number" min="1" step="1" value={prices[course.id] ?? course.priceEgp ?? ""} onChange={(event) => setPrices({ ...prices, [course.id]: event.target.value })} placeholder="اكتب السعر" /></label><button className="button button-primary button-full" disabled={!user.emailVerified || busyId === course.id} onClick={() => changePrice(course.id)}>حفظ السعر</button></article>)}</div>
+      <p className="muted">الأسعار الحالية: المستوى الأول ٢٥٠ ج.م، الثاني ٤٠٠ ج.م، والثالث ٦٠٠ ج.م. يمكن تعديلها إداريًا عند الحاجة؛ التغيير لا يعدّل الطلبات السابقة.</p>
+      <div className="price-grid">{courses.filter((course) => course.id.startsWith("level_")).map((course) => <article className="price-card panel" key={course.id}><p className="eyebrow">{course.subtitle}</p><h3>{course.title}</h3><label>السعر بالجنيه المصري<input type="number" min="1" step="1" value={prices[course.id] ?? course.priceEgp ?? ""} onChange={(event) => setPrices({ ...prices, [course.id]: event.target.value })} placeholder="اكتب السعر" /></label><button className="button button-primary button-full" disabled={!user.emailVerified || busyId === course.id} onClick={() => changePrice(course.id)}>حفظ السعر</button></article>)}</div>
       <div className="content-editor panel"><div className="admin-section-head"><div><p className="eyebrow">CONTENT EDITOR</p><h3>تحرير درس أو تحدي مختبر</h3></div><div className="editor-selects"><select value={editCollection} onChange={(event) => { setEditCollection(event.target.value); setEditId(""); setAddingContent(false); }}><option value="lessons">الدروس</option><option value="labs">المختبرات</option></select><select value={editId} onChange={(event) => { setEditId(event.target.value); setAddingContent(false); }}><option value="">اختار محتوى للتعديل</option>{contentItems.map((item) => <option key={item.id} value={item.id}>{levelName(item.levelId)} — {item.title}</option>)}</select><button className="button button-outline" onClick={() => { setAddingContent((value) => !value); setEditId(""); }} type="button">إضافة {editCollection === "lessons" ? "درس" : "مختبر"}</button></div></div>
         {addingContent && <form className="stack-form content-create-form" onSubmit={addContent}>
           <label>المستوى<select value={newLevelId} onChange={(event) => setNewLevelId(event.target.value)}>{seedCourses.filter((course) => course.id.startsWith("level_")).map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>

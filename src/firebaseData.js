@@ -11,7 +11,16 @@ export const ETHICS_AGREEMENT_TEXT = "أقر إني فهمت إن المحتوى
 export function watchAuth(callback) {
   return onSnapshot(collection(db, "courses"), (snapshot) => {
     const stored = new Map(snapshot.docs.map((item) => [item.id, item.data()]));
-    callback(seedCourses.map((course) => ({ ...course, ...(stored.get(course.id) || {}) })));
+    callback(seedCourses.map((course) => {
+      const savedCourse = stored.get(course.id) || {};
+      return {
+        ...course,
+        ...savedCourse,
+        priceEgp: Number.isFinite(savedCourse.priceEgp) && savedCourse.priceEgp > 0
+          ? savedCourse.priceEgp
+          : course.priceEgp
+      };
+    }));
   }, (error) => callback(seedCourses, error));
 }
 
@@ -82,6 +91,11 @@ export async function seedAcademyIfNeeded() {
     if (!current.exists()) {
       const { id, ...data } = item;
       await setDoc(ref, data);
+    } else if (collectionName === "courses") {
+      const savedPrice = current.data().priceEgp;
+      if ((!Number.isFinite(savedPrice) || savedPrice <= 0) && Number.isFinite(item.priceEgp) && item.priceEgp > 0) {
+        await updateDoc(ref, { priceEgp: item.priceEgp });
+      }
     }
   }
 }

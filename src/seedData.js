@@ -6,7 +6,12 @@ export const seedCourses = [
     subtitle: "Foundations & Networking Security",
     targetRole: "متعلم أمن معلومات مبتدئ",
     focus: "Linux CLI، TCP/IP وOSI، DNS وHTTP/TLS، الجدران النارية، والنظافة الدفاعية.",
-    priceEgp: null,
+    priceEgp: 250,
+    learningJourney: [
+      { title: "ابدأ من جهازك", detail: "لينكس وصلاحيات الملفات بأسلوب بسيط." },
+      { title: "اكتشف رحلة البيانات", detail: "افهم الشبكة وDNS وHTTPS خطوة خطوة." },
+      { title: "فكّر كمدافع", detail: "اقرأ قواعد الحماية وابنِ عادات آمنة." }
+    ],
     active: true,
     accent: "mint",
     lessonIds: ["l1-linux", "l1-network", "l1-dns", "l1-firewall", "l1-hygiene"],
@@ -19,7 +24,12 @@ export const seedCourses = [
     subtitle: "Offensive Security & Web Testing",
     targetRole: "مراجع تطبيقات ويب ضمن نطاق مصرح",
     focus: "مفاهيم OWASP، مراجعة الكود، حدود المصادقة والتفويض، ومعالجة العيوب.",
-    priceEgp: null,
+    priceEgp: 400,
+    learningJourney: [
+      { title: "افهم التطبيق", detail: "تتبّع الطلب من المتصفح إلى الخادم." },
+      { title: "لاحظ الخلل بأمان", detail: "اكتشف أخطاء الإدخال والعرض في أمثلة محلية." },
+      { title: "أصلح واحمِ", detail: "طبّق التحقق والترميز والصلاحيات الصحيحة." }
+    ],
     active: true,
     accent: "blue",
     lessonIds: ["l2-web-flow", "l2-injection", "l2-output", "l2-access", "l2-csrf-ssrf"],
@@ -32,7 +42,12 @@ export const seedCourses = [
     subtitle: "SOC, Threat Hunting & Incident Response",
     targetRole: "محلل SOC مبتدئ",
     focus: "تحليل سجلات SIEM، فرز التصيد والبرمجيات الضارة، ATT&CK، واحتواء الحوادث.",
-    priceEgp: null,
+    priceEgp: 600,
+    learningJourney: [
+      { title: "اقرأ الإشارات", detail: "رتّب السجلات والتنبيهات في خط زمني." },
+      { title: "اربط الأدلة", detail: "ميّز المؤشرات عن الاستنتاجات المتسرعة." },
+      { title: "استجب بثقة", detail: "اتبع خطوات الاحتواء والتعافي والتوثيق." }
+    ],
     active: true,
     accent: "violet",
     lessonIds: ["l3-siem", "l3-phishing", "l3-mitre", "l3-network-evidence", "l3-response"],

@@ -16,7 +16,7 @@ import {
 } from "./firebaseData";
 import { safeCommandReference, seedCourses, seedLabs, seedLessons } from "./seedData";
 import { lessonQuizzes } from "./lessonAssessments";
-import { hasCompletedEarlierLessons, isLessonProgressComplete } from "./lessonProgress";
+import { canStartLesson, hasCompletedEarlierLessons, isLessonProgressComplete } from "./lessonProgress";
 
 const money = (value) => Number.isFinite(Number(value)) && Number(value) > 0
   ? `${new Intl.NumberFormat("ar-EG").format(Number(value))} ج.م`
@@ -605,7 +605,7 @@ function LabSimulator({ lab, user, profile, onProgress }) {
   </section>;
 }
 
-function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, authReady, openAuth }) {
+function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, authReady, consentStatus, openAuth }) {
   const course = courses.find((item) => item.id === levelId);
   const levelLessons = lessons.filter((item) => item.levelId === levelId).sort((a, b) => a.order - b.order);
   const levelLabs = labs.filter((item) => item.levelId === levelId).sort((a, b) => a.order - b.order);
@@ -618,6 +618,7 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
   const passedLabs = levelLabs.filter((item) => profile?.labProgress?.[item.id]?.status === "passed").length;
   const admin = isAdminUser(user);
   const allowed = isUnlocked(profile, levelId) || admin;
+  const lessonStartAllowed = canStartLesson(user, consentStatus);
   const lessonIndex = levelLessons.findIndex((item) => item.id === selectedLesson);
   const subscriptionLocked = !allowed && lessonIndex >= 2;
   const sequenceLocked = !admin && !hasCompletedEarlierLessons(levelLessons, lessonIndex, profile?.lessonProgress);
@@ -650,12 +651,14 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
         const locked = lockedBySubscription || lockedBySequence;
         const status = lockedBySubscription ? "بعد الاشتراك 🔒"
           : lockedBySequence ? "أكمل الدرس السابق 🔒"
-            : isLessonProgressComplete(profile?.lessonProgress?.[item.id]) ? "مكتمل ✓"
-              : index < 2 && !allowed ? "درس مجاني للتجربة" : "درس تعليمي";
+            : !lessonStartAllowed ? "سجّل الدخول للبدء 🔒"
+              : isLessonProgressComplete(profile?.lessonProgress?.[item.id]) ? "مكتمل ✓"
+                : index < 2 && !allowed ? "درس مجاني للتجربة" : "درس تعليمي";
         return <button key={item.id} disabled={locked} className={`${item.id === selectedLesson ? "selected" : ""} ${locked ? "locked" : ""}`} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{status}</small></span></button>;
       })}</aside>
       <div className="workspace-content" id="lesson-content">
-        {lesson && !lessonLocked && <LessonReader key={lesson.id} lesson={lesson} isComplete={isLessonProgressComplete(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {lesson && !lessonLocked && lessonStartAllowed && <LessonReader key={lesson.id} lesson={lesson} isComplete={isLessonProgressComplete(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {lesson && !lessonLocked && !lessonStartAllowed && <section className="panel gated-panel lesson-sequence-note"><span className="lock-icon">🔐</span><p className="eyebrow">STUDENT ACCOUNT REQUIRED</p><h2>{!user ? "سجّل حسابك قبل ما تبدأ" : !user.emailVerified ? "أكد بريدك قبل ما تبدأ" : "وافق على شروط المنصة الأول"}</h2><p>{!user ? "سجّل الدخول أو أنشئ حساب طالب علشان تبدأ الدرس ويتحفظ تقدمك." : !user.emailVerified ? "تأكيد البريد مطلوب قبل عرض الدروس وحفظ تقدمك." : "أكمل الموافقة على الشروط والخصوصية وقواعد السلامة علشان تفتح محتوى الدرس."}</p>{!user && <button className="button button-primary" onClick={openAuth}>دخول / إنشاء حساب</button>}</section>}
         {subscriptionLocked && <section className="panel gated-panel lesson-paywall"><span className="lock-icon">⌑</span><p className="eyebrow">SUBSCRIPTION REQUIRED</p><h2>كمّل باقي دروس المستوى</h2><p>أول درسين متاحين للتجربة. اشترك في <b>{course.title}</b> علشان تفتح كل الدروس والمختبرات، وبعد اعتماد الطلب هتظهر في حسابك تلقائيًا.</p><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك وافتح باقي المحتوى</a></section>}
         {sequenceLocked && !subscriptionLocked && <section className="panel gated-panel lesson-sequence-note"><span className="lock-icon">🔒</span><p className="eyebrow">LESSON ORDER</p><h2>كمّل الدرس اللي قبله الأول</h2><p>نفّذ واجب الدرس السابق، جاوب الاختبار صح، وبعدها هيتفتح لك الدرس ده تلقائيًا.</p></section>}
         {!allowed && !lessonLocked && <div className="lesson-paywall-note"><b>الدروس ١ و٢ للتجربة</b><span>باقي الدروس والمختبرات هتتفتح بعد اعتماد اشتراك المستوى.</span><a href={`/checkout?level=${levelId}`}>عرض الاشتراك ←</a></div>}
@@ -875,7 +878,7 @@ function App() {
     {!firebaseConfigured && <div className="config-banner">وضع المعاينة: محتوى المنهج والمختبرات ظاهر، لكن تسجيل الدخول والدفع والحفظ يحتاج إعداد Firebase في <code>.env</code>.</div>}
     {page === "courses" && <CourseCatalog courses={courses} lessons={lessons} labs={labs} profile={profile} user={user} />}
     {page === "checkout" && <Checkout courses={courses} user={user} profile={profile} authReady={authReady} openAuth={() => setAuthOpen(true)} toast={toast} />}
-    {page === "learn" && <LearningWorkspace key={levelId} levelId={levelId} courses={courses} lessons={lessons} labs={labs} user={user} profile={profile} authReady={authReady} openAuth={() => setAuthOpen(true)} />}
+    {page === "learn" && <LearningWorkspace key={levelId} levelId={levelId} courses={courses} lessons={lessons} labs={labs} user={user} profile={profile} authReady={authReady} consentStatus={consentStatus} openAuth={() => setAuthOpen(true)} />}
     {page === "admin" && <AdminPanel user={user} courses={courses} lessons={lessons} labs={labs} toast={toast} />}
     <footer className="academy-footer"><span>CYBERFORGE ACADEMY <i>·</i> منصة تعلم دفاعية</span><span>كل الأوامر والبيانات في المختبرات افتراضية محلية.</span><a href="/#paths">المنهج التعليمي الأصلي</a></footer>
     {authOpen && <AuthForm user={user} onClose={() => setAuthOpen(false)} toast={toast} />}

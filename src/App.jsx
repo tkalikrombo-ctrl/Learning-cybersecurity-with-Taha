@@ -15,6 +15,8 @@ import {
   ETHICS_AGREEMENT_TEXT, watchEthicsConsent, watchLessons, watchPayment
 } from "./firebaseData";
 import { safeCommandReference, seedCourses, seedLabs, seedLessons } from "./seedData";
+import { lessonQuizzes } from "./lessonAssessments";
+import { hasCompletedEarlierLessons } from "./lessonProgress";
 
 const money = (value) => Number.isFinite(Number(value)) && Number(value) > 0
   ? `${new Intl.NumberFormat("ar-EG").format(Number(value))} ج.م`
@@ -442,6 +444,39 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
 }
 
 function LessonReader({ lesson, complete, isComplete }) {
+  const homework = lesson.practice?.length ? lesson.practice : [lesson.objective || lesson.title];
+  const quiz = lessonQuizzes[lesson.id] || {
+    question: `اختار أفضل خلاصة لدرس «${lesson.title}».`,
+    options: [
+      lesson.takeaway || lesson.objective || "راجع الدرس واتبع خطواته الدفاعية.",
+      "نفذ تغييرات خارج نطاقك من غير موافقة.",
+      "شارك البيانات الحساسة في قناة عامة."
+    ],
+    correctIndex: 0
+  };
+  const [finishedHomework, setFinishedHomework] = useState([]);
+  const [selectedAnswer, setSelectedAnswer] = useState("");
+  const [quizPassed, setQuizPassed] = useState(false);
+  const [quizFeedback, setQuizFeedback] = useState("");
+  const [saving, setSaving] = useState(false);
+  const homeworkDone = homework.every((_, index) => finishedHomework.includes(index));
+
+  function checkQuiz() {
+    if (selectedAnswer === "") {
+      setQuizFeedback("اختار إجابة الأول.");
+      return;
+    }
+    const passed = Number(selectedAnswer) === quiz.correctIndex;
+    setQuizPassed(passed);
+    setQuizFeedback(passed ? "إجابة صحيحة — الاختبار اتسجل بنجاح." : "الإجابة مش صحيحة. راجع الدرس وحاول تاني.");
+  }
+
+  async function finishLesson() {
+    setSaving(true);
+    try { await complete(); }
+    finally { setSaving(false); }
+  }
+
   return <article className="lesson-reader panel">
     <p className="eyebrow">LESSON {String(lesson.order).padStart(2, "0")} / {levelName(lesson.levelId)}</p><h2>{lesson.title}</h2>
     <div className="objective-box"><b>هدف الدرس</b><p>{lesson.objective}</p></div>
@@ -450,10 +485,36 @@ function LessonReader({ lesson, complete, isComplete }) {
     {lesson.chapters?.map((chapter) => <section className="lesson-chapter" key={chapter.title}><h4>{chapter.title}</h4><p>{chapter.text}</p></section>)}
     {lesson.terms?.length > 0 && <div className="terms-box"><h3>مصطلحات مهمة</h3><dl>{lesson.terms.map(([term, definition]) => <div key={term}><dt>{term}</dt><dd>{definition}</dd></div>)}</dl></div>}
     {lesson.snippet && <div className="code-sample"><div className="code-title"><span>{lesson.snippetLabel}</span><span className="code-lights">● ● ●</span></div><pre dir="ltr"><code>{lesson.snippet}</code></pre></div>}
-    {lesson.practice?.length > 0 && <section className="lesson-exercise"><h3>تطبيق عملي آمن</h3><ol>{lesson.practice.map((step) => <li key={step}>{step}</li>)}</ol></section>}
-    {lesson.selfCheck?.length > 0 && <details className="lesson-review"><summary>راجع فهمك قبل ما تكمل</summary><ol>{lesson.selfCheck.map((question) => <li key={question}>{question}</li>)}</ol></details>}
+    <section className="lesson-homework">
+      <h3>واجب الدرس</h3>
+      <p>نفّذ كل مهمة في بيئة التدريب الآمنة، وبعد ما تخلص علّم عليها عشان تفتح الاختبار.</p>
+      {homework.map((task, index) => <label className="homework-task" key={`${lesson.id}-homework-${index}`}>
+        <input type="checkbox" checked={finishedHomework.includes(index)} disabled={isComplete} onChange={(event) => {
+          setFinishedHomework((current) => event.target.checked
+            ? [...current, index]
+            : current.filter((item) => item !== index));
+          setQuizPassed(false);
+          setQuizFeedback("");
+        }} />
+        <span>{task}</span>
+      </label>)}
+    </section>
+    <fieldset className="lesson-quiz" disabled={!homeworkDone || isComplete}>
+      <legend>اختبار الدرس</legend>
+      <p>{quiz.question}</p>
+      {quiz.options.map((option, index) => <label className="quiz-option" key={`${lesson.id}-quiz-${index}`}>
+        <input type="radio" name={`lesson-quiz-${lesson.id}`} value={index} checked={selectedAnswer === String(index)} onChange={(event) => {
+          setSelectedAnswer(event.target.value);
+          setQuizPassed(false);
+          setQuizFeedback("");
+        }} />
+        <span>{option}</span>
+      </label>)}
+      <button className="button button-outline" type="button" onClick={checkQuiz} disabled={selectedAnswer === ""}>تحقق من الإجابة</button>
+      {quizFeedback && <p className={`quiz-feedback ${quizPassed ? "success" : ""}`} role="status">{quizFeedback}</p>}
+    </fieldset>
     <div className="takeaway-box"><b>الخلاصة الدفاعية</b><p>{lesson.takeaway}</p></div>
-    <button className={`button ${isComplete ? "button-complete" : "button-primary"}`} onClick={complete}>{isComplete ? "اكتمل الدرس ✓" : "إتمام الدرس"}</button>
+    <button className={`button ${isComplete ? "button-complete" : "button-primary"}`} onClick={finishLesson} disabled={isComplete || saving || !homeworkDone || !quizPassed}>{isComplete ? "اكتمل الدرس ✓" : saving ? "بنسجل تقدمك..." : "إتمام الدرس وفتح التالي"}</button>
   </article>;
 }
 
@@ -555,19 +616,27 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
   const activeLab = levelLabs.find((item) => item.id === activeLabId);
   const completeLessons = levelLessons.filter((item) => profile?.lessonProgress?.[item.id]).length;
   const passedLabs = levelLabs.filter((item) => profile?.labProgress?.[item.id]?.status === "passed").length;
-  const allowed = isUnlocked(profile, levelId) || isAdminUser(user);
+  const admin = isAdminUser(user);
+  const allowed = isUnlocked(profile, levelId) || admin;
   const lessonIndex = levelLessons.findIndex((item) => item.id === selectedLesson);
-  const lessonLocked = !allowed && lessonIndex >= 2;
+  const subscriptionLocked = !allowed && lessonIndex >= 2;
+  const sequenceLocked = !admin && !hasCompletedEarlierLessons(levelLessons, lessonIndex, profile?.lessonProgress);
+  const lessonLocked = subscriptionLocked || sequenceLocked;
   if (!authReady) return <main className="page-wrap"><div className="loading-panel">بنتأكد من حسابك...</div></main>;
   if (!course) return <main className="page-wrap"><div className="panel"><h1>المستوى غير موجود</h1><a href="/courses">المستويات</a></div></main>;
 
   async function completeLesson() {
     if (!user) {
       openAuth();
-      return;
+      return false;
     }
-    try { await saveLessonCompletion(user.uid, lesson.id); }
-    catch (err) { setError(firebaseMessage(err)); }
+    try {
+      await saveLessonCompletion(user.uid, lesson.id);
+      return true;
+    } catch (err) {
+      setError(firebaseMessage(err));
+      return false;
+    }
   }
 
   return <main className="workspace-wrap">
@@ -576,12 +645,19 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
     <div className="workspace-tabs"><a className="active" href="#lesson-content">الدروس <span>{levelLessons.length}</span></a><a href="#virtual-labs">المختبرات <span>{levelLabs.length}</span></a><span className="safe-label">● بيئة محاكاة آمنة</span></div>
     <div className="workspace-columns">
       <aside className="lesson-list panel"><p className="eyebrow">COURSE MAP</p>{levelLessons.map((item, index) => {
-        const locked = !allowed && index >= 2;
-        return <button key={item.id} disabled={locked} className={`${item.id === selectedLesson ? "selected" : ""} ${locked ? "locked" : ""}`} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{locked ? "بعد الاشتراك 🔒" : profile?.lessonProgress?.[item.id] ? "مكتمل ✓" : index < 2 && !allowed ? "درس مجاني للتجربة" : "درس تعليمي"}</small></span></button>;
+        const lockedBySubscription = !allowed && index >= 2;
+        const lockedBySequence = !admin && !hasCompletedEarlierLessons(levelLessons, index, profile?.lessonProgress);
+        const locked = lockedBySubscription || lockedBySequence;
+        const status = lockedBySubscription ? "بعد الاشتراك 🔒"
+          : lockedBySequence ? "أكمل الدرس السابق 🔒"
+            : profile?.lessonProgress?.[item.id] ? "مكتمل ✓"
+              : index < 2 && !allowed ? "درس مجاني للتجربة" : "درس تعليمي";
+        return <button key={item.id} disabled={locked} className={`${item.id === selectedLesson ? "selected" : ""} ${locked ? "locked" : ""}`} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{status}</small></span></button>;
       })}</aside>
       <div className="workspace-content" id="lesson-content">
-        {lesson && !lessonLocked && <LessonReader lesson={lesson} isComplete={Boolean(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
-        {lessonLocked && <section className="panel gated-panel lesson-paywall"><span className="lock-icon">⌑</span><p className="eyebrow">SUBSCRIPTION REQUIRED</p><h2>كمّل باقي دروس المستوى</h2><p>أول درسين متاحين للتجربة. اشترك في <b>{course.title}</b> علشان تفتح كل الدروس والمختبرات، وبعد اعتماد الطلب هتظهر في حسابك تلقائيًا.</p><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك وافتح باقي المحتوى</a></section>}
+        {lesson && !lessonLocked && <LessonReader key={lesson.id} lesson={lesson} isComplete={Boolean(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {subscriptionLocked && <section className="panel gated-panel lesson-paywall"><span className="lock-icon">⌑</span><p className="eyebrow">SUBSCRIPTION REQUIRED</p><h2>كمّل باقي دروس المستوى</h2><p>أول درسين متاحين للتجربة. اشترك في <b>{course.title}</b> علشان تفتح كل الدروس والمختبرات، وبعد اعتماد الطلب هتظهر في حسابك تلقائيًا.</p><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك وافتح باقي المحتوى</a></section>}
+        {sequenceLocked && !subscriptionLocked && <section className="panel gated-panel lesson-sequence-note"><span className="lock-icon">🔒</span><p className="eyebrow">LESSON ORDER</p><h2>كمّل الدرس اللي قبله الأول</h2><p>نفّذ واجب الدرس السابق، جاوب الاختبار صح، وبعدها هيتفتح لك الدرس ده تلقائيًا.</p></section>}
         {!allowed && !lessonLocked && <div className="lesson-paywall-note"><b>الدروس ١ و٢ للتجربة</b><span>باقي الدروس والمختبرات هتتفتح بعد اعتماد اشتراك المستوى.</span><a href={`/checkout?level=${levelId}`}>عرض الاشتراك ←</a></div>}
         {error && <p className="inline-error">{error}</p>}
         <section className="labs-section" id="virtual-labs">

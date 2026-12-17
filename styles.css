@@ -1,3 +1,6 @@
+.site-auth-checking { min-height: 100vh; background: #07111b; }
+.site-auth-checking > :not(#academy-root) { display: none !important; }
+
 :root {
   color-scheme: dark;
   --bg: #07131f;

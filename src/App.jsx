@@ -22,6 +22,7 @@ const money = (value) => Number.isFinite(Number(value)) && Number(value) > 0
   ? `${new Intl.NumberFormat("ar-EG").format(Number(value))} ج.م`
   : "يُحدده المشرف";
 const routeFor = (path) => {
+  if (path === "/" || path === "/index.html") return "site-home";
   if (path === "/admin") return "admin";
   if (path === "/courses" || path === "/courses/") return "courses";
   if (path === "/checkout") return "checkout";
@@ -34,17 +35,17 @@ const isUnlocked = (profile, levelId) =>
   profile?.unlockedLevels?.includes(levelId) || profile?.subscriptions?.[levelId]?.active ||
   profile?.unlockedLevels?.includes("bundle_all") || profile?.subscriptions?.bundle_all?.active;
 
-function useAcademyData() {
+function useAcademyData(enabled) {
   const [courses, setCourses] = useState(seedCourses);
   const [lessons, setLessons] = useState(seedLessons);
   const [labs, setLabs] = useState(seedLabs);
   useEffect(() => {
-    if (!db) return undefined;
+    if (!db || !enabled) return undefined;
     const stopCourses = watchAuth((items) => setCourses(items));
     const stopLessons = watchLessons(setLessons);
     const stopLabs = watchLabs(setLabs);
     return () => { stopCourses(); stopLessons(); stopLabs(); };
-  }, []);
+  }, [enabled]);
   return { courses, lessons, labs };
 }
 
@@ -97,7 +98,7 @@ function useAccount() {
   return { user, profile, authReady, consentStatus, consentError };
 }
 
-function AuthForm({ user, onClose, toast }) {
+function AuthForm({ user, onClose, toast, required = false }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -163,13 +164,13 @@ function AuthForm({ user, onClose, toast }) {
     } finally { setBusy(false); }
   }
   if (user) return <button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button>;
-  if (!auth) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button><p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">تسجيل الدخول محتاج إعدادات Firebase وتفعيل مزود البريد وكلمة المرور من Authentication.</p><button className="button button-outline" onClick={onClose}>إغلاق</button></section></div>;
+  if (!auth) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title">{!required && <button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button>}<p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">تسجيل الدخول محتاج إعدادات Firebase وتفعيل مزود البريد وكلمة المرور من Authentication.</p>{!required && <button className="button button-outline" onClick={onClose}>إغلاق</button>}</section></div>;
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
+      if (!required && event.target === event.currentTarget) onClose();
     }}>
       <section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-        <button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button>
+        {!required && <button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button>}
         <p className="eyebrow">حساب المتعلم</p>
         <h2 id="auth-title">{mode === "signup" ? "إنشاء حساب طالب" : mode === "reset" ? "استعادة كلمة المرور" : "دخول الطالب بالبريد"}</h2>
         <p className="muted">استخدم بريدك وكلمة المرور لحفظ تقدمك والوصول لاشتراكاتك.</p>
@@ -853,24 +854,41 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
 
 function App() {
   const page = routeFor(window.location.pathname);
-  const { courses, lessons, labs } = useAcademyData();
   const { user, profile, authReady, consentStatus, consentError } = useAccount();
+  const siteAccessGranted = canStartLesson(user, consentStatus);
+  const { courses, lessons, labs } = useAcademyData(siteAccessGranted);
   const [authOpen, setAuthOpen] = useState(false);
   const [toastText, setToastText] = useState("");
   const toast = useCallback((message) => { setToastText(message); window.setTimeout(() => setToastText(""), 3200); }, []);
   const levelId = window.location.pathname.split("/")[2];
 
   useEffect(() => {
-    document.body.classList.add("react-route");
-    return () => document.body.classList.remove("react-route");
-  }, []);
+    if (!siteAccessGranted) {
+      document.body.classList.add("site-auth-checking");
+      return undefined;
+    }
+    if (page === "site-home") {
+      let active = true;
+      import("../app.js").then(() => {
+        if (active) document.body.classList.remove("site-auth-checking");
+      }).catch((error) => console.error("Could not load the home page.", error));
+      return () => { active = false; };
+    }
+    document.body.classList.remove("site-auth-checking");
+    return undefined;
+  }, [page, siteAccessGranted]);
 
   useEffect(() => {
-    if (isAdminUser(user) && user.emailVerified && db) {
+    if (isAdminUser(user) && user.emailVerified && consentStatus === "accepted" && db) {
       seedAcademyIfNeeded().catch((error) => console.error("Initial academy seed failed.", error));
     }
-  }, [user]);
+  }, [user, consentStatus]);
 
+  if (!authReady) return <div className="academy-app"><section className="panel loading-panel" role="status">بنتأكد من حسابك...</section></div>;
+  if (!user) return <div className="academy-app"><AuthForm user={user} onClose={() => {}} toast={toast} required /></div>;
+  if (consentStatus === "unavailable") return <div className="academy-app"><section className="auth-modal panel" role="alert"><p className="eyebrow">ACCOUNT VERIFICATION REQUIRED</p><h2>مش قادرين نتحقق من حسابك</h2><p className="muted">إعدادات Firebase مش متاحة دلوقتي. مش هنفتح محتوى الموقع لحد ما نقدر نتحقق من تسجيل الدخول والموافقة.</p><button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button></section></div>;
+  if (consentStatus !== "accepted") return <div className="academy-app"><EthicsConsentGate user={user} status={consentStatus} error={consentError} toast={toast} /></div>;
+  if (page === "site-home") return null;
   if (page === "not-found") return <div className="academy-app"><AppHeader user={user} openAuth={() => setAuthOpen(true)} /><main className="page-wrap"><div className="panel"><h1>الصفحة مش موجودة</h1><a href="/courses">روح للمستويات</a></div></main></div>;
 
   return <div className="academy-app">

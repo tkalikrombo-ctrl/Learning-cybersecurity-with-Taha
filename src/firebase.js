@@ -1,5 +1,5 @@
 import { getApps, initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const config = {
@@ -13,6 +13,7 @@ export const firebaseConfigured = Boolean(config.apiKey && config.authDomain && 
 export const firebaseApp = firebaseConfigured ? (getApps()[0] || initializeApp(config)) : null;
 export const auth = firebaseApp ? getAuth(firebaseApp) : null;
 export const db = firebaseApp ? getFirestore(firebaseApp) : null;
+export const googleProvider = firebaseApp ? new GoogleAuthProvider() : null;
 
 export const ADMIN_EMAIL = "ts643104@gmail.com";
 export const INSTAPAY_URL = "https://ipn.eg/S/tahasultanabdullat/instapay/2Db5GZ";

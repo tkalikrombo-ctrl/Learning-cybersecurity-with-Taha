@@ -5,6 +5,9 @@ import {
 import { db, ADMIN_EMAIL } from "./firebase";
 import { seedCourses, seedLabs, seedLessons } from "./seedData";
 
+export const ETHICS_AGREEMENT_VERSION = "ethics-v1";
+export const ETHICS_AGREEMENT_TEXT = "أقر إني فهمت إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون.";
+
 export function watchAuth(callback) {
   return onSnapshot(collection(db, "courses"), (snapshot) => {
     const stored = new Map(snapshot.docs.map((item) => [item.id, item.data()]));
@@ -39,6 +42,31 @@ export function ensureUserProfile(user) {
       });
     }
     return undefined;
+  });
+}
+
+export function watchEthicsConsent(userId, callback, onError) {
+  return onSnapshot(
+    doc(db, "users", userId, "consents", ETHICS_AGREEMENT_VERSION),
+    (snapshot) => callback(snapshot.exists() && snapshot.data().accepted === true),
+    onError
+  );
+}
+
+export async function saveEthicsConsent(userId) {
+  const consentRef = doc(db, "users", userId, "consents", ETHICS_AGREEMENT_VERSION);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(consentRef);
+    if (snapshot.exists()) {
+      if (snapshot.data().accepted !== true) throw new Error("سجل الموافقة الحالي غير صالح.");
+      return;
+    }
+    transaction.set(consentRef, {
+      version: ETHICS_AGREEMENT_VERSION,
+      agreementText: ETHICS_AGREEMENT_TEXT,
+      accepted: true,
+      acceptedAt: serverTimestamp()
+    });
   });
 }
 

@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification,
-  signInWithEmailAndPassword, signOut, updateProfile
+  browserLocalPersistence, onAuthStateChanged, setPersistence, signInWithPopup, signOut
 } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
-  ADMIN_EMAIL, auth, db, firebaseConfigured, INSTAPAY_URL, PAYMENT_PHONE, WALLET_METHODS
+  ADMIN_EMAIL, auth, db, firebaseConfigured, googleProvider, INSTAPAY_URL, PAYMENT_PHONE, WALLET_METHODS
 } from "./firebase";
 import {
   createEditableContent, createPaymentRequest, decidePayment, ensureUserProfile, isAdminUser, resetStudentLabAttempts,
-  saveCoursePrice, saveEditableContent, saveLabResult, saveLessonCompletion,
+  saveCoursePrice, saveEditableContent, saveEthicsConsent, saveLabResult, saveLessonCompletion,
   seedAcademyIfNeeded, setLevelAccess, watchAllPayments, watchAllUsers, watchAuth, watchLabs,
-  watchLessons, watchPayment
+  ETHICS_AGREEMENT_TEXT, watchEthicsConsent, watchLessons, watchPayment
 } from "./firebaseData";
 import { safeCommandReference, seedCourses, seedLabs, seedLessons } from "./seedData";
 
@@ -49,16 +48,23 @@ function useAccount() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [consentStatus, setConsentStatus] = useState("loading");
+  const [consentError, setConsentError] = useState("");
   useEffect(() => {
-    if (!auth || !db) { setAuthReady(true); return undefined; }
+    if (!auth || !db) { setAuthReady(true); setConsentStatus("unavailable"); return undefined; }
     let stopProfile = null;
+    let stopConsent = null;
     let activeUid = null;
     const stopAuth = onAuthStateChanged(auth, async (current) => {
       stopProfile?.();
+      stopConsent?.();
       stopProfile = null;
+      stopConsent = null;
       activeUid = current?.uid || null;
       setUser(current);
       setProfile(null);
+      setConsentError("");
+      setConsentStatus(current ? "loading" : "signed-out");
       setAuthReady(true);
       if (!current) return;
       try {
@@ -70,41 +76,37 @@ function useAccount() {
       stopProfile = onSnapshot(doc(db, "users", current.uid), (snapshot) => {
         setProfile(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null);
       });
+      stopConsent = watchEthicsConsent(current.uid, (accepted) => {
+        setConsentStatus(accepted ? "accepted" : "required");
+      }, (error) => {
+        console.error("Could not read the user's ethics agreement.", error);
+        setConsentError(firebaseMessage(error));
+        setConsentStatus("error");
+      });
     });
-    return () => { stopProfile?.(); stopAuth(); };
+    return () => { stopProfile?.(); stopConsent?.(); stopAuth(); };
   }, []);
-  return { user, profile, authReady };
+  return { user, profile, authReady, consentStatus, consentError };
 }
 
 function AuthForm({ user, onClose, toast }) {
-  const [mode, setMode] = useState("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event) {
     event.preventDefault();
     setBusy(true); setError("");
-    const form = new FormData(event.currentTarget);
-    const email = String(form.get("email") || "").trim();
-    const password = String(form.get("password") || "");
     try {
-      if (mode === "signup") {
-        const name = String(form.get("name") || "").trim();
-        const credential = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(credential.user, { displayName: name });
-        await ensureUserProfile(credential.user);
-        await sendEmailVerification(credential.user);
-        toast("اتعمل الحساب. راجع بريدك لتأكيده، وبعدها تقدر تستخدم المنصة.");
-      } else {
-        await signInWithEmailAndPassword(auth, email, password);
-        toast("تم تسجيل الدخول.");
-      }
+      await setPersistence(auth, browserLocalPersistence);
+      const credential = await signInWithPopup(auth, googleProvider);
+      await ensureUserProfile(credential.user);
+      toast("تم تسجيل الدخول بحساب Google. وافق على تعهد الاستخدام لحفظه في حسابك.");
       onClose();
     } catch (err) {
-      setError(authMessage(err));
+      setError(googleAuthMessage(err));
     } finally { setBusy(false); }
   }
   if (user) return <button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button>;
-  if (!auth) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button><p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">أضف بيانات Firebase العامة إلى ملف <code>.env</code>، وفعّل Email/Password Authentication قبل إنشاء الحسابات.</p><button className="button button-outline" onClick={onClose}>إغلاق</button></section></div>;
+  if (!auth || !googleProvider) return <div className="modal-backdrop" role="presentation"><section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button><p className="eyebrow">حساب المتعلم</p><h2 id="auth-title">إعداد Firebase مطلوب</h2><p className="muted">أضف إعدادات Firebase إلى ملف <code>.env</code>، وفعّل Google من Authentication → Sign-in method قبل تسجيل الدخول.</p><button className="button button-outline" onClick={onClose}>إغلاق</button></section></div>;
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
@@ -112,22 +114,54 @@ function AuthForm({ user, onClose, toast }) {
       <section className="auth-modal panel" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <button className="modal-close" onClick={onClose} aria-label="إغلاق">×</button>
         <p className="eyebrow">حساب المتعلم</p>
-        <h2 id="auth-title">{mode === "login" ? "أهلاً بعودتك" : "ابدأ حسابك"}</h2>
-        <div className="segmented">
-          <button className={mode === "login" ? "selected" : ""} onClick={() => setMode("login")}>دخول</button>
-          <button className={mode === "signup" ? "selected" : ""} onClick={() => setMode("signup")}>حساب جديد</button>
-        </div>
+        <h2 id="auth-title">سجّل دخولك بحساب Google</h2>
+        <p className="muted">استخدم بريد Google لحفظ حسابك وتقدمك على Firebase.</p>
         <form className="stack-form" onSubmit={submit}>
-          {mode === "signup" && <label>الاسم الظاهر<input name="name" required maxLength="80" autoComplete="name" /></label>}
-          <label>البريد الإلكتروني<input type="email" name="email" required autoComplete="email" /></label>
-          <label>كلمة المرور<input type="password" name="password" required minLength="8" autoComplete={mode === "signup" ? "new-password" : "current-password"} /></label>
           {error && <p className="inline-error" role="alert">{error}</p>}
-          <button className="button button-primary" disabled={busy}>{busy ? "لحظة..." : mode === "login" ? "تسجيل الدخول" : "إنشاء الحساب"}</button>
+          <button className="button google-button" disabled={busy}><GoogleMark />{busy ? "جاري فتح Google..." : "المتابعة باستخدام Google"}</button>
         </form>
-        <p className="muted small">معلومات الحساب والتقدم تُحفظ في Firebase الخاص بالمشروع.</p>
+        <p className="muted small">مش بنخزن كلمة مرور Google عندنا؛ تسجيل الدخول بيتم من Google مباشرة.</p>
       </section>
     </div>
   );
+}
+
+function GoogleMark() {
+  return <svg aria-hidden="true" viewBox="0 0 48 48" className="google-mark"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.71 7.18l7.61 5.9c4.45-4.11 7.14-10.16 7.14-17.55Z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.61-5.9c-2.12 1.42-4.84 2.26-8.29 2.26-6.26 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>;
+}
+
+function EthicsConsentGate({ user, status, error, toast }) {
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  if (!user || ["signed-out", "accepted", "unavailable"].includes(status)) return null;
+  async function accept(event) {
+    event.preventDefault();
+    if (!checked) return;
+    setBusy(true); setSaveError("");
+    try {
+      await saveEthicsConsent(user.uid);
+      toast("اتحفظت موافقتك في حسابك.");
+    } catch (err) { setSaveError(firebaseMessage(err)); }
+    finally { setBusy(false); }
+  }
+  return <div className="modal-backdrop consent-backdrop">
+    <section className="auth-modal consent-modal panel" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+      <p className="eyebrow">RESPONSIBLE LEARNING / ETHICS-V1</p>
+      <h2 id="consent-title">{status === "loading" ? "بنتأكد من سجل موافقتك" : status === "error" ? "تعذر التحقق من الموافقة" : "قبل ما تبدأ، راجع تعهد الاستخدام"}</h2>
+      {status === "loading"
+        ? <p className="consent-loading"><i className="spinner" /> بنحمّل حالة الموافقة المحفوظة لحسابك...</p>
+        : status === "error"
+        ? <><p className="muted">لا نقدر نفتح الحساب قبل قراءة سجل الموافقة. {error}</p><button className="button button-outline" onClick={() => signOut(auth)}>تسجيل خروج</button></>
+        : <form className="stack-form" onSubmit={accept}>
+          <div className="consent-copy"><p>{ETHICS_AGREEMENT_TEXT}</p><p>موافقتك هتتحفظ على حساب Google بتاعك مع نص التعهد ونسخته وتاريخ الموافقة، ومش بنحفظ كلمة مرور Google.</p></div>
+          <label className="consent-check"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} /><span>قرأت وفهمت التعهد، وبوافق على استخدام المنصة وفق الشروط دي.</span></label>
+          {saveError && <p className="inline-error" role="alert">{saveError}</p>}
+          <button className="button button-primary" disabled={!checked || busy}>{busy ? "جاري حفظ الموافقة..." : "أوافق وأحفظ موافقتي"}</button>
+          <button className="button button-quiet" type="button" onClick={() => signOut(auth)}>مش موافق — تسجيل خروج</button>
+        </form>}
+    </section>
+  </div>;
 }
 
 function AppHeader({ user, openAuth, toast }) {
@@ -588,7 +622,7 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
 function App() {
   const page = routeFor(window.location.pathname);
   const { courses, lessons, labs } = useAcademyData();
-  const { user, profile, authReady } = useAccount();
+  const { user, profile, authReady, consentStatus, consentError } = useAccount();
   const [authOpen, setAuthOpen] = useState(false);
   const [toastText, setToastText] = useState("");
   const toast = useCallback((message) => { setToastText(message); window.setTimeout(() => setToastText(""), 3200); }, []);
@@ -616,16 +650,18 @@ function App() {
     {page === "admin" && <AdminPanel user={user} courses={courses} lessons={lessons} labs={labs} toast={toast} />}
     <footer className="academy-footer"><span>CYBERFORGE ACADEMY <i>·</i> منصة تعلم دفاعية</span><span>كل الأوامر والبيانات في المختبرات افتراضية محلية.</span><a href="/#paths">المنهج التعليمي الأصلي</a></footer>
     {authOpen && <AuthForm user={user} onClose={() => setAuthOpen(false)} toast={toast} />}
+    <EthicsConsentGate user={user} status={consentStatus} error={consentError} toast={toast} />
     {toastText && <div className="toast-message" role="status">{toastText}</div>}
   </div>;
 }
 
-function authMessage(error) {
+function googleAuthMessage(error) {
   const known = {
-    "auth/email-already-in-use": "البريد ده مسجل قبل كده. جرّب تسجيل الدخول.",
-    "auth/invalid-email": "صيغة البريد الإلكتروني مش صحيحة.",
-    "auth/weak-password": "اختار كلمة مرور أقوى من ٨ أحرف.",
-    "auth/invalid-credential": "البريد أو كلمة المرور مش صحيحة."
+    "auth/popup-closed-by-user": "اتقفل تسجيل الدخول قبل ما يكتمل.",
+    "auth/popup-blocked": "المتصفح منع نافذة Google. اسمح بالنوافذ المنبثقة للموقع وحاول تاني.",
+    "auth/unauthorized-domain": "الدومين الحالي مش مضاف ضمن Authorized domains في إعدادات Firebase Authentication.",
+    "auth/operation-not-allowed": "فعّل Google من Firebase Authentication → Sign-in method.",
+    "auth/cancelled-popup-request": "في نافذة دخول تانية مفتوحة بالفعل."
   };
   return known[error.code] || error.message || "تعذر إكمال العملية.";
 }

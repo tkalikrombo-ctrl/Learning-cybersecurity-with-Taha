@@ -57,6 +57,19 @@ service cloud.firestore {
           && request.resource.data.lessonProgress is map
           && request.resource.data.labProgress is map);
       allow delete: if isAdmin();
+
+      match /consents/{version} {
+        allow get, list: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && version == 'ethics-v1'
+          && request.resource.data.keys().hasOnly(['version', 'agreementText', 'accepted', 'acceptedAt'])
+          && request.resource.data.version == version
+          && request.resource.data.agreementText == 'أقر إني فهمت إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون.'
+          && request.resource.data.accepted == true
+          && request.resource.data.acceptedAt == request.time;
+        allow update, delete: if false;
+      }
     }
 
     match /payments/{paymentId} {

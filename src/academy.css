@@ -160,3 +160,14 @@
 @media (prefers-reduced-motion: reduce) {
   .academy-app *, .academy-app *::before, .academy-app *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.google-button { width: 100%; color: #17212b !important; background: #fff; border-color: #d7dce0; }
+.google-button:hover:not(:disabled) { background: #f3f5f6; transform: translateY(-1px); }
+.google-mark { width: 19px; height: 19px; flex: 0 0 auto; }
+.consent-backdrop { z-index: 12; }
+.consent-modal { max-height: min(90vh, 720px); overflow-y: auto; }
+.consent-copy { padding: 14px 15px; border: 1px solid rgba(90,230,187,.2); border-radius: 7px; color: #bac9d0; background: rgba(90,230,187,.04); font-size: .84rem; line-height: 1.9; }
+.consent-copy p { margin: 0; }
+.consent-copy p + p { margin-top: 9px; color: #8fa9b3; font-size: .76rem; }
+.consent-check { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: 10px !important; padding: 7px 2px; color: #d3e0e4 !important; cursor: pointer; }
+.consent-check input { width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--cf-mint); }
+.consent-loading { display: flex; align-items: center; gap: 10px; color: #b6c8cf; }

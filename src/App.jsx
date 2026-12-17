@@ -355,9 +355,13 @@ function LessonReader({ lesson, complete, isComplete }) {
   return <article className="lesson-reader panel">
     <p className="eyebrow">LESSON {String(lesson.order).padStart(2, "0")} / {levelName(lesson.levelId)}</p><h2>{lesson.title}</h2>
     <div className="objective-box"><b>هدف الدرس</b><p>{lesson.objective}</p></div>
-    <h3>الشرح من البداية</h3>{lesson.theory?.map((paragraph, index) => <p className="lesson-paragraph" key={index}>{paragraph}</p>)}
+    <h3>الشرح من البداية</h3>
+    {lesson.theory?.map((paragraph, index) => <p className="lesson-paragraph" key={index}>{paragraph}</p>)}
+    {lesson.chapters?.map((chapter) => <section className="lesson-chapter" key={chapter.title}><h4>{chapter.title}</h4><p>{chapter.text}</p></section>)}
     {lesson.terms?.length > 0 && <div className="terms-box"><h3>مصطلحات مهمة</h3><dl>{lesson.terms.map(([term, definition]) => <div key={term}><dt>{term}</dt><dd>{definition}</dd></div>)}</dl></div>}
     {lesson.snippet && <div className="code-sample"><div className="code-title"><span>{lesson.snippetLabel}</span><span className="code-lights">● ● ●</span></div><pre dir="ltr"><code>{lesson.snippet}</code></pre></div>}
+    {lesson.practice?.length > 0 && <section className="lesson-exercise"><h3>تطبيق عملي آمن</h3><ol>{lesson.practice.map((step) => <li key={step}>{step}</li>)}</ol></section>}
+    {lesson.selfCheck?.length > 0 && <details className="lesson-review"><summary>راجع فهمك قبل ما تكمل</summary><ol>{lesson.selfCheck.map((question) => <li key={question}>{question}</li>)}</ol></details>}
     <div className="takeaway-box"><b>الخلاصة الدفاعية</b><p>{lesson.takeaway}</p></div>
     <button className={`button ${isComplete ? "button-complete" : "button-primary"}`} onClick={complete}>{isComplete ? "اكتمل الدرس ✓" : "إتمام الدرس"}</button>
   </article>;

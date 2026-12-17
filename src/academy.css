@@ -199,3 +199,13 @@
 .consent-check { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: 10px !important; padding: 7px 2px; color: #d3e0e4 !important; cursor: pointer; }
 .consent-check input { width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--cf-mint); }
 .consent-loading { display: flex; align-items: center; gap: 10px; color: #b6c8cf; }
+.lesson-chapter { margin: 19px 0; padding: 1px 17px 14px; border: 1px solid var(--cf-line); border-radius: 7px; background: rgba(14,32,45,.38); }
+.lesson-chapter h4 { margin: 15px 0 7px; color: var(--cf-mint); font-size: .92rem; }
+.lesson-chapter p { margin: 0; color: #bac9d0; font-size: .88rem; line-height: 2; white-space: pre-line; }
+.lesson-exercise { margin: 20px 0; padding: 1px 17px 14px; border-inline-start: 2px solid var(--cf-gold); background: rgba(239,200,121,.045); }
+.lesson-exercise h3 { color: var(--cf-gold); }
+.lesson-exercise ol, .lesson-review ol { margin: 8px 0 0; padding-inline-start: 22px; color: #bac9d0; font-size: .84rem; line-height: 1.9; }
+.lesson-exercise li + li, .lesson-review li + li { margin-top: 6px; }
+.lesson-review { margin: 18px 0; padding: 12px 15px; border: 1px solid var(--cf-line); border-radius: 7px; color: #bac9d0; }
+.lesson-review summary { color: #a2d8fa; cursor: pointer; font-size: .84rem; font-weight: 700; }
+.lesson-review[open] summary { margin-bottom: 8px; }

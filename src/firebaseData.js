@@ -96,6 +96,13 @@ export async function seedAcademyIfNeeded() {
       if (Number.isFinite(item.priceEgp) && item.priceEgp > 0) {
         await updateDoc(ref, { priceEgp: item.priceEgp, pricingVersion: item.pricingVersion });
       }
+    } else if (collectionName === "lessons") {
+      const saved = current.data();
+      const additions = {};
+      for (const field of ["chapters", "practice", "selfCheck"]) {
+        if (item[field]?.length && !saved[field]?.length) additions[field] = item[field];
+      }
+      if (Object.keys(additions).length) await updateDoc(ref, additions);
     }
   }
 }

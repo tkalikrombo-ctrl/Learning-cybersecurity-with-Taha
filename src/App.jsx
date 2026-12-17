@@ -16,7 +16,7 @@ import {
 } from "./firebaseData";
 import { safeCommandReference, seedCourses, seedLabs, seedLessons } from "./seedData";
 import { lessonQuizzes } from "./lessonAssessments";
-import { hasCompletedEarlierLessons } from "./lessonProgress";
+import { hasCompletedEarlierLessons, isLessonProgressComplete } from "./lessonProgress";
 
 const money = (value) => Number.isFinite(Number(value)) && Number(value) > 0
   ? `${new Intl.NumberFormat("ar-EG").format(Number(value))} ج.م`
@@ -614,7 +614,7 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
   const [error, setError] = useState("");
   const lesson = levelLessons.find((item) => item.id === selectedLesson);
   const activeLab = levelLabs.find((item) => item.id === activeLabId);
-  const completeLessons = levelLessons.filter((item) => profile?.lessonProgress?.[item.id]).length;
+  const completeLessons = levelLessons.filter((item) => isLessonProgressComplete(profile?.lessonProgress?.[item.id])).length;
   const passedLabs = levelLabs.filter((item) => profile?.labProgress?.[item.id]?.status === "passed").length;
   const admin = isAdminUser(user);
   const allowed = isUnlocked(profile, levelId) || admin;
@@ -650,12 +650,12 @@ function LearningWorkspace({ levelId, courses, lessons, labs, user, profile, aut
         const locked = lockedBySubscription || lockedBySequence;
         const status = lockedBySubscription ? "بعد الاشتراك 🔒"
           : lockedBySequence ? "أكمل الدرس السابق 🔒"
-            : profile?.lessonProgress?.[item.id] ? "مكتمل ✓"
+            : isLessonProgressComplete(profile?.lessonProgress?.[item.id]) ? "مكتمل ✓"
               : index < 2 && !allowed ? "درس مجاني للتجربة" : "درس تعليمي";
         return <button key={item.id} disabled={locked} className={`${item.id === selectedLesson ? "selected" : ""} ${locked ? "locked" : ""}`} onClick={() => setSelectedLesson(item.id)}><span className="lesson-number">{String(item.order).padStart(2, "0")}</span><span>{item.title}<small>{status}</small></span></button>;
       })}</aside>
       <div className="workspace-content" id="lesson-content">
-        {lesson && !lessonLocked && <LessonReader key={lesson.id} lesson={lesson} isComplete={Boolean(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
+        {lesson && !lessonLocked && <LessonReader key={lesson.id} lesson={lesson} isComplete={isLessonProgressComplete(profile?.lessonProgress?.[lesson.id])} complete={completeLesson} />}
         {subscriptionLocked && <section className="panel gated-panel lesson-paywall"><span className="lock-icon">⌑</span><p className="eyebrow">SUBSCRIPTION REQUIRED</p><h2>كمّل باقي دروس المستوى</h2><p>أول درسين متاحين للتجربة. اشترك في <b>{course.title}</b> علشان تفتح كل الدروس والمختبرات، وبعد اعتماد الطلب هتظهر في حسابك تلقائيًا.</p><a className="button button-primary" href={`/checkout?level=${levelId}`}>اشترك وافتح باقي المحتوى</a></section>}
         {sequenceLocked && !subscriptionLocked && <section className="panel gated-panel lesson-sequence-note"><span className="lock-icon">🔒</span><p className="eyebrow">LESSON ORDER</p><h2>كمّل الدرس اللي قبله الأول</h2><p>نفّذ واجب الدرس السابق، جاوب الاختبار صح، وبعدها هيتفتح لك الدرس ده تلقائيًا.</p></section>}
         {!allowed && !lessonLocked && <div className="lesson-paywall-note"><b>الدروس ١ و٢ للتجربة</b><span>باقي الدروس والمختبرات هتتفتح بعد اعتماد اشتراك المستوى.</span><a href={`/checkout?level=${levelId}`}>عرض الاشتراك ←</a></div>}
@@ -817,7 +817,7 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
       <div className="admin-section-head"><div><p className="eyebrow">ACCOUNT & SUBSCRIPTION CONTROL</p><h2>الحسابات والاشتراكات</h2></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" /></div>
       <div className="accounts-summary"><b>{filteredUsers.length}</b><span>حساب</span><span className="muted">إدارة المنح والإلغاء بتتم مباشرة وبصلاحيات المشرف.</span></div>
       <div className="account-list">{filteredUsers.map((account) => {
-        const lessonCount = Object.values(account.lessonProgress || {}).filter(Boolean).length;
+        const lessonCount = Object.values(account.lessonProgress || {}).filter(isLessonProgressComplete).length;
         const labCount = Object.values(account.labProgress || {}).filter((item) => item?.status === "passed").length;
         return <article className="account-row panel" key={account.id}><div className="account-identity"><span className="account-avatar">{(account.displayName || account.email || "?").slice(0, 1).toUpperCase()}</span><div><h3>{account.displayName || "بدون اسم"}</h3><p>{account.email}</p><small>انضم {formatDate(account.createdAt)} · {lessonCount} درس · {labCount} مختبر مجتاز</small></div></div>
           <div className="grant-controls">{seedCourses.filter((course) => course.id.startsWith("level_")).map((course) => {

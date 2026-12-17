@@ -225,7 +225,15 @@ export function resetStudentLabAttempts(userId) {
 }
 
 export function saveLessonCompletion(userId, lessonId) {
-  return updateDoc(doc(db, "users", userId), { [`lessonProgress.${lessonId}`]: true });
+  return updateDoc(doc(db, "users", userId), {
+    [`lessonProgress.${lessonId}`]: {
+      completed: true,
+      homeworkCompleted: true,
+      quizPassed: true,
+      assessmentVersion: 1,
+      completedAt: serverTimestamp()
+    }
+  });
 }
 
 export function saveLabResult(userId, labId, result) {

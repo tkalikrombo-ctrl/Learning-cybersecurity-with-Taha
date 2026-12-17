@@ -1,4 +1,11 @@
+export function isLessonProgressComplete(progress) {
+  return progress?.completed === true
+    && progress.homeworkCompleted === true
+    && progress.quizPassed === true
+    && progress.assessmentVersion === 1;
+}
+
 export function hasCompletedEarlierLessons(lessons, lessonIndex, progress = {}) {
   if (lessonIndex <= 0) return true;
-  return lessons.slice(0, lessonIndex).every((lesson) => Boolean(progress?.[lesson.id]));
+  return lessons.slice(0, lessonIndex).every((lesson) => isLessonProgressComplete(progress?.[lesson.id]));
 }

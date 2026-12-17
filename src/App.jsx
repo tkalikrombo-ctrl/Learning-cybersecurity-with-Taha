@@ -9,10 +9,12 @@ import {
   ADMIN_EMAIL, auth, db, firebaseConfigured, googleProvider, INSTAPAY_URL, PAYMENT_PHONE, TELEGRAM_URL, WALLET_METHODS, WHATSAPP_URL
 } from "./firebase";
 import {
-  createEditableContent, createPaymentRequest, decidePayment, ensureUserProfile, isAdminUser, resetStudentLabAttempts,
+  createCoupon, createEditableContent, createPaymentRequest, decidePayment, ensureUserProfile,
+  getActiveCoupon, getCouponDiscount, isAdminUser, recordStudentActivity, resetStudentLabAttempts,
   saveCoursePrice, saveEditableContent, saveEthicsConsent, saveLabResult, saveLessonCompletion,
-  seedAcademyIfNeeded, setLevelAccess, watchAllPayments, watchAllUsers, watchAuth, watchLabs,
-  ETHICS_AGREEMENT_TEXT, watchEthicsConsent, watchLessons, watchPayment
+  seedAcademyIfNeeded, setAccountSuspended, setCouponActive, setLevelAccess, watchAllCoupons,
+  watchAllPayments, watchAllUsers, watchAuth, watchLabs, ETHICS_AGREEMENT_TEXT,
+  watchEthicsConsent, watchLessons, watchPayment
 } from "./firebaseData";
 import { safeCommandReference, seedCourses, seedLabs, seedLessons } from "./seedData";
 import { lessonQuizzes } from "./lessonAssessments";
@@ -55,6 +57,8 @@ function useAccount() {
   const [authReady, setAuthReady] = useState(false);
   const [consentStatus, setConsentStatus] = useState("loading");
   const [consentError, setConsentError] = useState("");
+  const [accountSuspended, setAccountSuspendedState] = useState(false);
+  const suspensionLogout = useRef(false);
   useEffect(() => {
     if (!auth || !db) { setAuthReady(true); setConsentStatus("unavailable"); return undefined; }
     let stopProfile = null;
@@ -71,7 +75,11 @@ function useAccount() {
       setConsentError("");
       setConsentStatus(current ? "loading" : "signed-out");
       setAuthReady(true);
-      if (!current) return;
+      if (!current) {
+        if (!suspensionLogout.current) setAccountSuspendedState(false);
+        suspensionLogout.current = false;
+        return;
+      }
       if (!current.emailVerified) {
         setConsentStatus("unverified");
         return;
@@ -83,7 +91,16 @@ function useAccount() {
       }
       if (activeUid !== current.uid) return;
       stopProfile = onSnapshot(doc(db, "users", current.uid), (snapshot) => {
-        setProfile(snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null);
+        const nextProfile = snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
+        setProfile(nextProfile);
+        if (nextProfile?.suspended === true) {
+          setAccountSuspendedState(true);
+          suspensionLogout.current = true;
+          setConsentStatus("suspended");
+          signOut(auth).catch((error) => console.error("Could not sign out a suspended account.", error));
+        } else {
+          setAccountSuspendedState(false);
+        }
       });
       stopConsent = watchEthicsConsent(current.uid, (accepted) => {
         setConsentStatus(accepted ? "accepted" : "required");
@@ -95,7 +112,7 @@ function useAccount() {
     });
     return () => { stopProfile?.(); stopConsent?.(); stopAuth(); };
   }, []);
-  return { user, profile, authReady, consentStatus, consentError };
+  return { user, profile, authReady, consentStatus, consentError, accountSuspended };
 }
 
 function AuthForm({ user, onClose, toast, required = false }) {
@@ -243,12 +260,12 @@ function EthicsConsentGate({ user, status, error, toast }) {
         : <form className="stack-form" onSubmit={accept}>
           <div className="consent-copy">
             <p>{ETHICS_AGREEMENT_TEXT}</p>
-            <p>استخدام البيانات: بنستخدم بريدك واسمك لحماية الحساب، وحفظ تقدم الدروس وطلبات الاشتراك. ما تكتبش بيانات سرية أو كلمات مرور داخل المختبرات أو الملاحظات.</p>
+            <p>استخدام البيانات: بنستخدم بريدك واسمك لحماية الحساب، وحفظ تقدم الدروس وطلبات الاشتراك، وقياس مدة النشاط التقريبية لما تبويب المنصة يكون ظاهر، مع تسجيل آخر وقت وصفحة داخل الموقع. مش بنراقب جهازك أو نشاطك خارجه، وما تكتبش بيانات سرية أو كلمات مرور داخل المختبرات أو الملاحظات.</p>
             <p>قواعد المنصة: احترم حقوق الآخرين، وما تختبرش أي موقع أو جهاز أو حساب حقيقي من غير إذن مكتوب ونطاق واضح. التدريبات هنا محاكاة دفاعية ببيانات افتراضية.</p>
             <p>تتسجل موافقتك على حسابك مع نسخة النص ووقت الموافقة. كلمة مرور البريد لا تصل إلينا.</p>
           </div>
           <label className="consent-check"><input type="checkbox" checked={acceptance.terms} onChange={(event) => setAcceptance({ ...acceptance, terms: event.target.checked })} /><span>قرأت ووافقت على شروط استخدام الموقع.</span></label>
-          <label className="consent-check"><input type="checkbox" checked={acceptance.privacy} onChange={(event) => setAcceptance({ ...acceptance, privacy: event.target.checked })} /><span>قرأت سياسة الخصوصية وفهمت استخدام بيانات الحساب والتقدم.</span></label>
+          <label className="consent-check"><input type="checkbox" checked={acceptance.privacy} onChange={(event) => setAcceptance({ ...acceptance, privacy: event.target.checked })} /><span>قرأت سياسة الخصوصية وفهمت تسجيل التقدم ووقت النشاط التقريبي وآخر صفحة داخل المنصة.</span></label>
           <label className="consent-check"><input type="checkbox" checked={acceptance.safety} onChange={(event) => setAcceptance({ ...acceptance, safety: event.target.checked })} /><span>أوافق على قواعد السلامة والتدريب المصرّح به فقط.</span></label>
           {saveError && <p className="inline-error" role="alert">{saveError}</p>}
           <button className="button button-primary" disabled={!acceptance.terms || !acceptance.privacy || !acceptance.safety || busy}>{busy ? "جاري حفظ الموافقة..." : "أوافق وأحفظ موافقتي"}</button>
@@ -341,10 +358,16 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
   const [referenceNote, setReferenceNote] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState(null);
+  const [couponNotice, setCouponNotice] = useState("");
+  const [couponBusy, setCouponBusy] = useState(false);
   const level = courses.find((item) => item.id === levelParam());
   const [selectedLevels, setSelectedLevels] = useState([]);
   const isTwoLevelBundle = level?.id === "bundle_2";
   const individualLevels = courses.filter((item) => item.id.startsWith("level_"));
+  const couponDiscount = coupon ? getCouponDiscount(level?.priceEgp, coupon) : 0;
+  const totalAmount = Number(level?.priceEgp || 0) - couponDiscount;
 
   useEffect(() => {
     if (level?.id === "bundle_all") setSelectedLevels(individualLevels.map((item) => item.id));
@@ -370,9 +393,36 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
       : current.length < 2 ? [...current, levelId] : current);
   }
 
+  async function applyCoupon() {
+    const code = couponInput.trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,24}$/.test(code)) {
+      setCoupon(null);
+      setCouponNotice("اكتب كود من ٣ إلى ٢٤ حرف أو رقم.");
+      return;
+    }
+    setCouponBusy(true);
+    setCouponNotice("");
+    try {
+      const loaded = await getActiveCoupon(code);
+      if (getCouponDiscount(level?.priceEgp, loaded) <= 0) throw new Error("الكوبون مش مناسب للسعر الحالي.");
+      setCoupon({ ...loaded, code });
+      setCouponInput(code);
+      setCouponNotice("الكوبون اتطبق بنجاح.");
+    } catch (err) {
+      setCoupon(null);
+      setCouponNotice(firebaseMessage(err));
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (!user || !level) return;
+    if (coupon && couponDiscount <= 0) {
+      setError("الكوبون مش مناسب للسعر الحالي. احذفه أو راجع الكود.");
+      return;
+    }
     if (isTwoLevelBundle && selectedLevels.length !== 2) {
       setError("اختار مستويين بالضبط علشان تكمل الاشتراك.");
       return;
@@ -382,7 +432,7 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
       const levelsToUnlock = level.id === "bundle_all"
         ? individualLevels.map((item) => item.id)
         : isTwoLevelBundle ? selectedLevels : [level.id];
-      const result = await createPaymentRequest(user, level, levelsToUnlock, senderInfo, referenceNote);
+      const result = await createPaymentRequest(user, level, levelsToUnlock, senderInfo, referenceNote, coupon);
       setPaymentId(result.id);
       const next = new URL(window.location.href);
       next.searchParams.set("payment", result.id);
@@ -423,6 +473,23 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
           </label>)}
           <small className="selection-count">{selectedLevels.length} من ٢ مستويات مختارة</small>
         </fieldset>}
+        <div className="coupon-box">
+          <label htmlFor="checkout-coupon">كود الخصم</label>
+          <div className="coupon-entry">
+            <input id="checkout-coupon" value={couponInput} onChange={(event) => {
+              setCouponInput(event.target.value.toUpperCase());
+              setCoupon(null);
+              setCouponNotice("");
+            }} maxLength="24" autoCapitalize="characters" placeholder="مثال: WELCOME10" />
+            <button type="button" className="button button-outline" disabled={couponBusy || !couponInput.trim()} onClick={applyCoupon}>{couponBusy ? "بنتحقق..." : "تطبيق"}</button>
+            {coupon && <button type="button" className="button button-quiet" onClick={() => { setCoupon(null); setCouponInput(""); setCouponNotice(""); }}>إزالة</button>}
+          </div>
+          {couponNotice && <small className={`coupon-feedback ${coupon ? "success" : ""}`} role="status">{couponNotice}</small>}
+          {coupon && couponDiscount > 0 && <div className="checkout-total">
+            <span>الخصم ({coupon.code})</span><strong>− {money(couponDiscount)}</strong>
+          </div>}
+          <div className="checkout-total checkout-total-final"><span>المبلغ المطلوب تحويله</span><strong>{money(totalAmount)}</strong></div>
+        </div>
         <div className="payment-methods"><span className="payment-icon">↗</span><div><b>وسائل الدفع</b><small>{WALLET_METHODS}</small></div></div>
         <a className="button button-primary button-full instapay-button" href={INSTAPAY_URL} target="_blank" rel="noopener noreferrer">⚡ الدفع المباشر عبر InstaPay <span>↗</span></a>
         <div className="number-copy"><div><small>رقم الاستلام / InstaPay</small><strong dir="ltr">{PAYMENT_PHONE}</strong></div><button className="button button-outline" onClick={copyNumber}>{copied ? "اتنسخ ✓" : "نسخ الرقم"}</button></div>
@@ -433,7 +500,7 @@ function Checkout({ courses, user, profile, authReady, openAuth, toast }) {
           <label>مرجع التحويل / آخر ٤ أرقام <span className="muted">(اختياري)</span><input value={referenceNote} onChange={(event) => setReferenceNote(event.target.value)} maxLength="120" placeholder="اكتب مرجع يساعدنا في المطابقة" /></label>
           {(!Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0) && <div className="inline-warning">السعر غير متاح حاليًا. تواصل مع إدارة المنصة.</div>}
           {error && <p className="inline-error">{error}</p>}
-          <button className="button button-primary button-full" disabled={sending || (isTwoLevelBundle && selectedLevels.length !== 2) || !Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0}>
+          <button className="button button-primary button-full" disabled={sending || (isTwoLevelBundle && selectedLevels.length !== 2) || !Number.isFinite(Number(level.priceEgp)) || Number(level.priceEgp) <= 0 || totalAmount <= 0}>
             {sending ? "بنبعت الطلب..." : "✅ أتممت التحويل — تأكيد الطلب"}
           </button>
         </form>}
@@ -686,6 +753,7 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
   const [tab, setTab] = useState("payments");
   const [payments, setPayments] = useState([]);
   const [users, setUsers] = useState([]);
+  const [coupons, setCoupons] = useState([]);
   const [statusFilter, setStatusFilter] = useState("pending");
   const [levelFilter, setLevelFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -701,6 +769,9 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
   const [newTitle, setNewTitle] = useState("");
   const [newText, setNewText] = useState("");
   const [newFlag, setNewFlag] = useState("FLAG{NEW_TRAINING_CHECK}");
+  const [newCouponCode, setNewCouponCode] = useState("");
+  const [newCouponType, setNewCouponType] = useState("percent");
+  const [newCouponValue, setNewCouponValue] = useState("");
   const [seedBusy, setSeedBusy] = useState(false);
   const previousPending = useRef(null);
 
@@ -713,16 +784,30 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
       setPayments(items);
     });
     const stopUsers = watchAllUsers(setUsers);
-    return () => { stopPayments(); stopUsers(); };
+    const stopCoupons = watchAllCoupons(setCoupons, (error) => setError(firebaseMessage(error)));
+    return () => { stopPayments(); stopUsers(); stopCoupons(); };
   }, [user, toast]);
 
   const filteredPayments = useMemo(() => payments
     .filter((item) => statusFilter === "all" || item.status === statusFilter)
     .filter((item) => levelFilter === "all" || item.levelId === levelFilter)
     .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)), [payments, statusFilter, levelFilter]);
-  const filteredUsers = users.filter((item) => `${item.displayName || ""} ${item.email || ""}`.toLowerCase().includes(search.toLowerCase()));
+  const studentUsers = users.filter((item) => item.id !== user.uid);
+  const filteredUsers = studentUsers.filter((item) => `${item.displayName || ""} ${item.email || ""}`.toLowerCase().includes(search.toLowerCase()));
   const contentItems = editCollection === "lessons" ? lessons : labs;
   const chosenContent = contentItems.find((item) => item.id === editId);
+  const recentActiveUsers = studentUsers.filter((account) => {
+    const lastActive = timestampMillis(account.lastActiveAt);
+    return lastActive > 0 && Date.now() - lastActive <= 7 * 24 * 60 * 60 * 1000;
+  }).length;
+  const totalCompletedLessons = studentUsers.reduce((total, account) => total + lessons.filter((lesson) => isLessonProgressComplete(account.lessonProgress?.[lesson.id])).length, 0);
+  const totalHomeworkCompleted = studentUsers.reduce((total, account) => total + lessons.filter((lesson) => account.lessonProgress?.[lesson.id]?.homeworkCompleted === true).length, 0);
+  const totalQuizzesPassed = studentUsers.reduce((total, account) => total + lessons.filter((lesson) => account.lessonProgress?.[lesson.id]?.quizPassed === true).length, 0);
+  const totalLabsPassed = studentUsers.reduce((total, account) => total + labs.filter((lab) => account.labProgress?.[lab.id]?.status === "passed").length, 0);
+  const totalActivitySeconds = studentUsers.reduce((total, account) => total + Math.max(0, Number(account.activitySeconds) || 0), 0);
+  const totalVisits = studentUsers.reduce((total, account) => total + Math.max(0, Number(account.visitCount) || 0), 0);
+  const activeSubscriberCount = studentUsers.filter(hasPaidSubscription).length;
+  const activeAccessCount = studentUsers.filter(hasStudentAccess).length;
 
   useEffect(() => {
     if (!chosenContent) return;
@@ -745,6 +830,36 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
   async function accessAction(account, levelId, grant) {
     setBusyId(`${account.id}-${levelId}`); setError("");
     try { await setLevelAccess(account.id, levelId, grant); toast(grant ? "تم منح الوصول." : "تم سحب الوصول."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function suspensionAction(account) {
+    const suspended = account.suspended !== true;
+    setBusyId(`${account.id}-suspended`); setError("");
+    try { await setAccountSuspended(account.id, suspended); toast(suspended ? "تم إيقاف الحساب عن استخدام المنصة." : "تمت إعادة تفعيل الحساب."); }
+    catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function couponAction(event) {
+    event.preventDefault();
+    const code = newCouponCode.trim().toUpperCase();
+    const value = Number(newCouponValue);
+    if (!/^[A-Z0-9_-]{3,24}$/.test(code)) { setError("كود الكوبون لازم يكون من ٣ إلى ٢٤ حرف أو رقم."); return; }
+    if (!Number.isInteger(value) || value <= 0 || (newCouponType === "percent" && value > 90)) {
+      setError(newCouponType === "percent" ? "نسبة الخصم لازم تكون رقم صحيح من ١ إلى ٩٠٪." : "قيمة الخصم لازم تكون رقمًا صحيحًا أكبر من صفر.");
+      return;
+    }
+    setBusyId("create-coupon"); setError("");
+    try {
+      await createCoupon(code, newCouponType, value);
+      setNewCouponCode(""); setNewCouponValue("");
+      toast(`اتعمل كوبون ${code}.`);
+    } catch (err) { setError(firebaseMessage(err)); }
+    finally { setBusyId(""); }
+  }
+  async function couponToggle(coupon) {
+    setBusyId(`coupon-${coupon.id}`); setError("");
+    try { await setCouponActive(coupon.id, coupon.active !== true); toast(coupon.active ? "تم إيقاف الكوبون." : "تم تفعيل الكوبون."); }
     catch (err) { setError(firebaseMessage(err)); }
     finally { setBusyId(""); }
   }
@@ -805,33 +920,102 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
     <div className="admin-heading"><div><p className="eyebrow">CYBERFORGE / CONTROL ROOM</p><h1>لوحة إدارة الأكاديمية</h1><p>إدارة الطلبات والحسابات والمحتوى من حساب المشرف الموثّق.</p></div><div className="admin-identity"><span className="online-dot" />{user.email}{!user.emailVerified && <b>البريد غير موثّق</b>}</div></div>
     {!user.emailVerified && <div className="inline-warning admin-warning">أكد بريد المشرف أولًا. قواعد Firestore تمنع أي تعديل إداري قبل التحقق من البريد.</div>}
     <div className="admin-tabs" role="tablist">
-      {[["payments", "المدفوعات", payments.filter((item) => item.status === "pending").length], ["accounts", "الحسابات"], ["curriculum", "المناهج والأسعار"]].map(([id, title, count]) => <button role="tab" aria-selected={tab === id} className={tab === id ? "selected" : ""} key={id} onClick={() => setTab(id)}>{title}{count > 0 && <i>{count}</i>}</button>)}
+      {[["overview", "نظرة عامة"], ["payments", "المدفوعات", payments.filter((item) => item.status === "pending").length], ["accounts", "الطلاب"], ["coupons", "كوبونات الخصم"], ["curriculum", "المناهج والأسعار"]].map(([id, title, count]) => <button role="tab" aria-selected={tab === id} className={tab === id ? "selected" : ""} key={id} onClick={() => setTab(id)}>{title}{count > 0 && <i>{count}</i>}</button>)}
     </div>
     {error && <div className="inline-error admin-error" role="alert">{error}</div>}
+    {tab === "overview" && <section className="admin-section">
+      <div className="admin-section-head"><div><p className="eyebrow">STUDENT ANALYTICS</p><h2>ملخص الأكاديمية</h2></div><span className="muted">نشاط التصفح تقريبي ويُحسب لما تبويب المنصة ظاهر.</span></div>
+      <div className="dashboard-grid">
+        {[
+          ["إجمالي الطلاب", studentUsers.length, "حساب مسجل"],
+          ["اشتراكات مدفوعة", activeSubscriberCount, "لها طلب دفع معتمد"],
+          ["وصول مفتوح", activeAccessCount, "يشمل المنح الإدارية"],
+          ["نشط آخر ٧ أيام", recentActiveUsers, "حسب آخر نشاط محفوظ"],
+          ["طلبات معلقة", payments.filter((item) => item.status === "pending").length, "تحتاج مراجعة"],
+          ["إنجازات الدروس", totalCompletedLessons, "درس مكتمل"],
+          ["الواجبات", totalHomeworkCompleted, "واجب تم تأكيده"],
+          ["الاختبارات", totalQuizzesPassed, "اختبار ناجح"],
+          ["المختبرات", totalLabsPassed, "محاكاة مجتازة"],
+          ["وقت التعلّم", formatDuration(totalActivitySeconds), "مجموع تقريبي"],
+          ["زيارات الصفحات", totalVisits, "من حسابات الطلاب"],
+          ["كوبونات فعّالة", coupons.filter((item) => item.active === true).length, "كود خصم شغّال"]
+        ].map(([label, value, detail]) => <article className="dashboard-card panel" key={label}><span>{label}</span><strong>{value}</strong><small>{detail}</small></article>)}
+      </div>
+      <div className="safe-note">البيانات المعروضة خاصة بمتابعة التعلّم، ووقت النشاط تقديري على جهاز الطالب وليس سجلًا دقيقًا أو وسيلة لمراقبة محتوى جهازه.</div>
+    </section>}
     {tab === "payments" && <section className="admin-section">
       <div className="admin-section-head"><div><p className="eyebrow">MANUAL TRANSFER REVIEW</p><h2>طلبات الدفع</h2></div><button className="button button-outline" onClick={seed} disabled={seedBusy}>{seedBusy ? "جاري الفحص..." : "تهيئة المنهج الأولي"}</button></div>
       <div className="filter-row"><div className="segmented">{[["pending", "معلقة"], ["approved", "معتمدة"], ["rejected", "مرفوضة"], ["all", "الكل"]].map(([id, title]) => <button className={statusFilter === id ? "selected" : ""} onClick={() => setStatusFilter(id)} key={id}>{title}</button>)}</div><select value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}><option value="all">كل المستويات</option>{seedCourses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></div>
       {filteredPayments.length === 0 ? <div className="empty-panel">مفيش طلبات بالحالة دي لحد دلوقتي.</div> : <div className="payment-list">{filteredPayments.map((item) => <article className="payment-row panel" key={item.id}>
         <div className="payment-row-head"><div><span className={`status-pill status-${item.status}`}>{paymentStatus(item.status)}</span><h3>{item.userName || "متعلم"}</h3><p>{item.userEmail}</p></div><strong>{money(item.amount)}</strong></div>
-        <div className="payment-details"><div><small>الباقة</small><b>{levelName(item.levelId)}</b></div><div><small>المستويات المطلوبة</small><b>{(item.selectedLevels || [item.levelId]).map(levelName).join("، ")}</b></div><div><small>رقم المرسل / IPA</small><b dir="ltr">{item.senderInfo}</b></div><div><small>مرجع التحويل</small><b>{item.referenceNote || "—"}</b></div><div><small>تاريخ الطلب</small><b>{formatDate(item.createdAt)}</b></div></div>
+        <div className="payment-details"><div><small>الباقة</small><b>{levelName(item.levelId)}</b></div><div><small>المستويات المطلوبة</small><b>{(item.selectedLevels || [item.levelId]).map(levelName).join("، ")}</b></div><div><small>المبلغ قبل الخصم</small><b>{money(item.baseAmount ?? item.amount)}</b></div><div><small>الكوبون / الخصم</small><b>{item.couponCode ? `${item.couponCode} · ${money(item.discountAmount || 0)}` : "بدون كوبون"}</b></div><div><small>رقم المرسل / IPA</small><b dir="ltr">{item.senderInfo}</b></div><div><small>مرجع التحويل</small><b>{item.referenceNote || "—"}</b></div><div><small>تاريخ الطلب</small><b>{formatDate(item.createdAt)}</b></div></div>
         {item.status === "pending" && <div className="row-actions"><button className="button button-primary" disabled={busyId === item.id || !user.emailVerified} onClick={() => paymentAction(item, "approved")}>✓ تأكيد وتفعيل الدراسة</button><button className="button button-danger" disabled={busyId === item.id || !user.emailVerified} onClick={() => paymentAction(item, "rejected")}>رفض الطلب</button></div>}
       </article>)}</div>}
     </section>}
     {tab === "accounts" && <section className="admin-section">
-      <div className="admin-section-head"><div><p className="eyebrow">ACCOUNT & SUBSCRIPTION CONTROL</p><h2>الحسابات والاشتراكات</h2></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" /></div>
-      <div className="accounts-summary"><b>{filteredUsers.length}</b><span>حساب</span><span className="muted">إدارة المنح والإلغاء بتتم مباشرة وبصلاحيات المشرف.</span></div>
+      <div className="admin-section-head"><div><p className="eyebrow">ACCOUNT & SUBSCRIPTION CONTROL</p><h2>الطلاب والاشتراكات</h2></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو البريد" /></div>
+      <div className="accounts-summary"><b>{filteredUsers.length}</b><span>طالب</span><span className="muted">الطالب يسجل حسابه بنفسه، وبعدها تقدر تمنحه المستويات أو توقف وصوله من هنا.</span></div>
       <div className="account-list">{filteredUsers.map((account) => {
-        const lessonCount = Object.values(account.lessonProgress || {}).filter(isLessonProgressComplete).length;
-        const labCount = Object.values(account.labProgress || {}).filter((item) => item?.status === "passed").length;
-        return <article className="account-row panel" key={account.id}><div className="account-identity"><span className="account-avatar">{(account.displayName || account.email || "?").slice(0, 1).toUpperCase()}</span><div><h3>{account.displayName || "بدون اسم"}</h3><p>{account.email}</p><small>انضم {formatDate(account.createdAt)} · {lessonCount} درس · {labCount} مختبر مجتاز</small></div></div>
+        const completedLessons = lessons.filter((lesson) => isLessonProgressComplete(account.lessonProgress?.[lesson.id]));
+        const completedHomework = lessons.filter((lesson) => account.lessonProgress?.[lesson.id]?.homeworkCompleted === true);
+        const passedQuizzes = lessons.filter((lesson) => account.lessonProgress?.[lesson.id]?.quizPassed === true);
+        const passedLabs = labs.filter((lab) => account.labProgress?.[lab.id]?.status === "passed");
+        const isSuspended = account.suspended === true;
+        return <article className={`account-row panel ${isSuspended ? "account-suspended" : ""}`} key={account.id}>
+          <div className="account-identity"><span className="account-avatar">{(account.displayName || account.email || "?").slice(0, 1).toUpperCase()}</span><div><h3>{account.displayName || "بدون اسم"}</h3><p>{account.email}</p><small>انضم {formatDate(account.createdAt)} · {completedLessons.length} درس · {passedLabs.length} مختبر مجتاز</small></div></div>
+          <div className="account-state"><span className={`status-pill ${isSuspended ? "status-rejected" : hasStudentAccess(account) ? "status-approved" : ""}`}>{isSuspended ? "الحساب موقوف" : hasPaidSubscription(account) ? "اشتراك مدفوع" : hasStudentAccess(account) ? "منحة إدارية" : "تسجيل مجاني"}</span><small>{(account.unlockedLevels || []).filter((id) => id.startsWith("level_")).map((id) => levelName(id)).join("، ") || "لا توجد مستويات مفتوحة"}</small></div>
           <div className="grant-controls">{seedCourses.filter((course) => course.id.startsWith("level_")).map((course) => {
             const hasAccess = isUnlocked(account, course.id);
             const key = `${account.id}-${course.id}`;
             return <button key={key} className={`grant-toggle ${hasAccess ? "granted" : ""}`} disabled={busyId === key || !user.emailVerified} onClick={() => accessAction(account, course.id, !hasAccess)}><span>{hasAccess ? "✓" : "+"}</span>{course.number} {hasAccess ? "مفتوح" : "منح"}</button>;
           })}</div>
-          <button className="button button-quiet reset-button" disabled={busyId === account.id || !user.emailVerified} onClick={() => resetAttempts(account)}>إعادة محاولات المختبر</button>
+          <div className="account-actions">
+            <button className={`button ${isSuspended ? "button-outline" : "button-danger"}`} disabled={busyId === `${account.id}-suspended` || !user.emailVerified} onClick={() => suspensionAction(account)}>{isSuspended ? "إعادة تفعيل الحساب" : "إيقاف الحساب"}</button>
+            <button className="button button-quiet reset-button" disabled={busyId === account.id || !user.emailVerified} onClick={() => resetAttempts(account)}>إعادة محاولات المختبر</button>
+          </div>
+          <details className="account-details">
+            <summary>التفاعل والواجبات والإنجازات</summary>
+            <div className="student-activity-grid">
+              <div><small>إجمالي وقت النشاط التقريبي</small><b>{formatDuration(account.activitySeconds)}</b></div>
+              <div><small>آخر نشاط</small><b>{formatDate(account.lastActiveAt)}</b></div>
+              <div><small>زيارات الصفحات</small><b>{Number(account.visitCount || 0)}</b></div>
+              <div><small>آخر صفحة</small><b dir="ltr">{account.lastActivePage || "—"}</b></div>
+              <div><small>واجبات مكتملة</small><b>{completedHomework.length} / {lessons.length}</b></div>
+              <div><small>اختبارات ناجحة</small><b>{passedQuizzes.length} / {lessons.length}</b></div>
+            </div>
+            <div className="student-progress-list">
+              {lessons.map((lesson) => {
+                const progress = account.lessonProgress?.[lesson.id] || {};
+                return <div key={lesson.id}><span>{lesson.title}</span><small>{progress.homeworkCompleted ? "الواجب ✓" : "الواجب —"} · {progress.quizPassed ? "الاختبار ✓" : "الاختبار —"} · {isLessonProgressComplete(progress) ? "الدرس مكتمل" : "غير مكتمل"}</small></div>;
+              })}
+              {labs.map((lab) => <div key={lab.id}><span>{lab.title}</span><small>{account.labProgress?.[lab.id]?.status === "passed" ? "المختبر مجتاز ✓" : "لم يجتز بعد"}</small></div>)}
+            </div>
+          </details>
         </article>;
       })}</div>
+    </section>}
+    {tab === "coupons" && <section className="admin-section">
+      <div className="admin-section-head"><div><p className="eyebrow">DISCOUNT CODE CONTROL</p><h2>كوبونات الخصم</h2></div><span className="muted">الكوبون يُراجع داخل Firestore وقت إنشاء طلب الدفع.</span></div>
+      <form className="coupon-admin-form panel" onSubmit={couponAction}>
+        <label>كود الخصم<input value={newCouponCode} onChange={(event) => setNewCouponCode(event.target.value.toUpperCase())} maxLength="24" pattern="[A-Z0-9_-]{3,24}" placeholder="WELCOME10" required /></label>
+        <label>نوع الخصم<select value={newCouponType} onChange={(event) => setNewCouponType(event.target.value)}><option value="percent">نسبة مئوية</option><option value="fixed">مبلغ ثابت بالجنيه</option></select></label>
+        <label>{newCouponType === "percent" ? "النسبة (١–٩٠٪)" : "قيمة الخصم بالجنيه"}<input type="number" min="1" max={newCouponType === "percent" ? "90" : undefined} step="1" value={newCouponValue} onChange={(event) => setNewCouponValue(event.target.value)} required /></label>
+        <button className="button button-primary" disabled={busyId === "create-coupon" || !user.emailVerified}>{busyId === "create-coupon" ? "جاري الإنشاء..." : "إنشاء كوبون"}</button>
+      </form>
+      <p className="muted coupon-policy">الكود غير محدود بعدد استخدامات أو بتاريخ انتهاء؛ تقدر توقفه في أي وقت. إنشاء حساب الطالب بيتم بالتسجيل الذاتي، واللوحة تدير وصول الحسابات الموجودة.</p>
+      {coupons.length === 0 ? <div className="empty-panel">لسه مفيش كوبونات. أنشئ أول كود خصم من النموذج.</div> : <div className="coupon-list">
+        {[...coupons].sort((a, b) => a.code.localeCompare(b.code)).map((item) => {
+          const used = payments.filter((payment) => payment.couponCode === item.code);
+          const approved = used.filter((payment) => payment.status === "approved").length;
+          return <article className="coupon-row panel" key={item.id}>
+            <div><p className="eyebrow">COUPON CODE</p><h3 dir="ltr">{item.code}</h3><small>{item.type === "percent" ? `${item.value}% خصم` : `${money(item.value)} خصم ثابت`}</small></div>
+            <div><small>طلبات استخدمت الكود</small><b>{used.length}</b></div>
+            <div><small>طلبات مدفوعة ومعتمدة</small><b>{approved}</b></div>
+            <span className={`status-pill ${item.active ? "status-approved" : "status-rejected"}`}>{item.active ? "فعال" : "متوقف"}</span>
+            <button className={`button ${item.active ? "button-danger" : "button-outline"}`} disabled={busyId === `coupon-${item.id}` || !user.emailVerified} onClick={() => couponToggle(item)}>{item.active ? "إيقاف" : "إعادة تفعيل"}</button>
+          </article>;
+        })}
+      </div>}
     </section>}
     {tab === "curriculum" && <section className="admin-section curriculum-admin">
       <div className="admin-section-head"><div><p className="eyebrow">CURRICULUM CONFIGURATION</p><h2>إدارة المستويات والأسعار</h2></div><button className="button button-outline" onClick={seed} disabled={seedBusy}>{seedBusy ? "جاري التهيئة..." : "إنشاء البيانات الأولية"}</button></div>
@@ -854,8 +1038,8 @@ function AdminPanel({ user, courses, lessons, labs, toast }) {
 
 function App() {
   const page = routeFor(window.location.pathname);
-  const { user, profile, authReady, consentStatus, consentError } = useAccount();
-  const siteAccessGranted = canStartLesson(user, consentStatus);
+  const { user, profile, authReady, consentStatus, consentError, accountSuspended } = useAccount();
+  const siteAccessGranted = canStartLesson(user, consentStatus) && Boolean(profile) && profile?.suspended !== true;
   const { courses, lessons, labs } = useAcademyData(siteAccessGranted);
   const [authOpen, setAuthOpen] = useState(false);
   const [toastText, setToastText] = useState("");
@@ -879,15 +1063,46 @@ function App() {
   }, [page, siteAccessGranted]);
 
   useEffect(() => {
+    if (!user || !profile || isAdminUser(user) || consentStatus !== "accepted" || !db || profile.suspended === true) return undefined;
+    let lastFlush = Date.now();
+    const record = (seconds, countVisit = false) => {
+      recordStudentActivity(user.uid, Math.min(60, Math.max(0, seconds)), window.location.pathname, countVisit)
+        .catch((error) => console.error("Could not save learning activity.", error));
+    };
+    const flushVisibleTime = () => {
+      const now = Date.now();
+      const seconds = Math.min(60, Math.floor((now - lastFlush) / 1000));
+      lastFlush = now;
+      if (seconds > 0) record(seconds);
+    };
+    record(0, true);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") flushVisibleTime();
+      else lastFlush = Date.now();
+    }, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushVisibleTime();
+      else lastFlush = Date.now();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [user, consentStatus, profile?.id, profile?.suspended]);
+
+  useEffect(() => {
     if (isAdminUser(user) && user.emailVerified && consentStatus === "accepted" && db) {
       seedAcademyIfNeeded().catch((error) => console.error("Initial academy seed failed.", error));
     }
   }, [user, consentStatus]);
 
   if (!authReady) return <div className="academy-app"><section className="panel loading-panel" role="status">بنتأكد من حسابك...</section></div>;
+  if (!user && accountSuspended) return <div className="academy-app"><section className="auth-modal panel" role="alert"><p className="eyebrow">ACCOUNT ACCESS PAUSED</p><h2>الحساب موقوف مؤقتًا</h2><p className="muted">تم إيقاف الوصول للمنصة من الإدارة. تواصل مع فريق الأكاديمية لو محتاج مراجعة القرار.</p></section></div>;
   if (!user) return <div className="academy-app"><AuthForm user={user} onClose={() => {}} toast={toast} required /></div>;
   if (consentStatus === "unavailable") return <div className="academy-app"><section className="auth-modal panel" role="alert"><p className="eyebrow">ACCOUNT VERIFICATION REQUIRED</p><h2>مش قادرين نتحقق من حسابك</h2><p className="muted">إعدادات Firebase مش متاحة دلوقتي. مش هنفتح محتوى الموقع لحد ما نقدر نتحقق من تسجيل الدخول والموافقة.</p><button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button></section></div>;
   if (consentStatus !== "accepted") return <div className="academy-app"><EthicsConsentGate user={user} status={consentStatus} error={consentError} toast={toast} /></div>;
+  if (!profile || profile.suspended === true) return <div className="academy-app"><section className="panel loading-panel" role="status">{profile?.suspended ? "الحساب موقوف مؤقتًا. تواصل مع إدارة الأكاديمية." : "بنتحقق من ملف الطالب..."}</section></div>;
   if (page === "site-home") return null;
   if (page === "not-found") return <div className="academy-app"><AppHeader user={user} openAuth={() => setAuthOpen(true)} /><main className="page-wrap"><div className="panel"><h1>الصفحة مش موجودة</h1><a href="/courses">روح للمستويات</a></div></main></div>;
 
@@ -935,6 +1150,27 @@ function formatDate(value) {
   if (!value) return "—";
   const date = value.toDate ? value.toDate() : new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+function timestampMillis(value) {
+  if (!value) return 0;
+  const date = value.toDate ? value.toDate() : new Date(value);
+  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+}
+function formatDuration(value) {
+  const seconds = Math.max(0, Math.floor(Number(value) || 0));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours > 0 ? `${hours} س ${minutes} د` : `${minutes} دقيقة`;
+}
+function hasStudentAccess(account) {
+  return ["level_1", "level_2", "level_3"].some((levelId) =>
+    account?.unlockedLevels?.includes(levelId) || account?.subscriptions?.[levelId]?.active === true
+  );
+}
+function hasPaidSubscription(account) {
+  return Object.values(account?.subscriptions || {}).some((subscription) =>
+    subscription?.active === true && !subscription.grantedManually && Boolean(subscription.paymentId)
+  );
 }
 
 export default App;

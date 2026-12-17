@@ -1,12 +1,12 @@
 import {
-  addDoc, collection, doc, getDoc, onSnapshot, query, runTransaction,
+  addDoc, collection, doc, getDoc, increment, onSnapshot, query, runTransaction,
   serverTimestamp, setDoc, updateDoc
 } from "firebase/firestore";
 import { db, ADMIN_EMAIL } from "./firebase";
 import { seedCourses, seedLabs, seedLessons } from "./seedData";
 
-export const ETHICS_AGREEMENT_VERSION = "site-terms-v2";
-export const ETHICS_AGREEMENT_TEXT = "أوافق على شروط استخدام المنصة وسياسة الخصوصية وقواعد السلامة. أقر إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون. تُستخدم بيانات حسابي لحفظ التقدم وطلبات الاشتراك، ومش بنخزن كلمة مرور Google.";
+export const ETHICS_AGREEMENT_VERSION = "site-terms-v3";
+export const ETHICS_AGREEMENT_TEXT = "أوافق على شروط استخدام المنصة وسياسة الخصوصية وقواعد السلامة. أقر إن المحتوى للتعليم والدفاع فقط، وإن التدريبات محاكاة، ومش هختبر أي نظام من غير إذن مكتوب ونطاق واضح، ومش هستخدم المعرفة للإضرار بحد أو لمخالفة القانون. تُستخدم بيانات حسابي لحفظ التقدم وطلبات الاشتراك، وقياس مدة النشاط التقريبية وآخر وقت ومسار استخدام داخل المنصة لتحسين متابعة التعلّم، ومش بنخزن كلمة مرور Google.";
 
 export function watchAuth(callback) {
   return onSnapshot(collection(db, "courses"), (snapshot) => {
@@ -48,7 +48,10 @@ export function ensureUserProfile(user) {
         displayName: user.displayName || "",
         createdAt: serverTimestamp(),
         lessonProgress: {},
-        labProgress: {}
+        labProgress: {},
+        activitySeconds: 0,
+        visitCount: 0,
+        suspended: false
       });
     }
     return undefined;
@@ -110,19 +113,85 @@ export async function seedAcademyIfNeeded() {
   }
 }
 
-export function createPaymentRequest(user, level, selectedLevels, senderInfo, referenceNote) {
+export function getCouponDiscount(price, coupon) {
+  const amount = Number(price);
+  const value = Number(coupon?.value);
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(value) || value <= 0) return 0;
+  const discount = coupon.type === "percent"
+    ? Math.round((amount * value) / 100)
+    : coupon.type === "fixed" ? value : 0;
+  return discount > 0 && discount < amount ? discount : 0;
+}
+
+export async function getActiveCoupon(code) {
+  const snapshot = await getDoc(doc(db, "coupons", code));
+  if (!snapshot.exists() || snapshot.data().active !== true) throw new Error("كود الخصم مش موجود أو اتوقف.");
+  return { id: snapshot.id, ...snapshot.data() };
+}
+
+export function createPaymentRequest(user, level, selectedLevels, senderInfo, referenceNote, coupon = null) {
+  const baseAmount = Number(level.priceEgp);
+  const discountAmount = coupon ? getCouponDiscount(baseAmount, coupon) : 0;
+  if (coupon && discountAmount <= 0) throw new Error("الكوبون مش مناسب للسعر الحالي.");
   return addDoc(collection(db, "payments"), {
     userId: user.uid,
     userEmail: user.email || "",
     userName: user.displayName || "",
     levelId: level.id,
     selectedLevels,
-    amount: level.priceEgp,
+    couponCode: coupon?.code || "",
+    baseAmount,
+    discountAmount,
+    amount: baseAmount - discountAmount,
     senderInfo: senderInfo.trim(),
     referenceNote: referenceNote.trim(),
     status: "pending",
     createdAt: serverTimestamp()
   });
+}
+
+export function watchAllCoupons(callback, onError) {
+  return onSnapshot(collection(db, "coupons"), (snapshot) => {
+    callback(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+  }, onError);
+}
+
+export function createCoupon(code, type, value) {
+  const ref = doc(db, "coupons", code);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (snapshot.exists()) throw new Error("الكود ده موجود بالفعل. اختار كود مختلف.");
+    transaction.set(ref, {
+      code,
+      type,
+      value,
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  });
+}
+
+export function setCouponActive(code, active) {
+  return updateDoc(doc(db, "coupons", code), { active, updatedAt: serverTimestamp() });
+}
+
+export function setAccountSuspended(userId, suspended) {
+  return updateDoc(doc(db, "users", userId), { suspended });
+}
+
+export function recordStudentActivity(userId, activeSeconds, page, countVisit = false) {
+  const seconds = Math.floor(Number(activeSeconds));
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > 60) {
+    throw new Error("مدة النشاط المسجلة لازم تكون بين صفر و٦٠ ثانية.");
+  }
+  const update = {
+    lastActiveAt: serverTimestamp(),
+    lastActivePage: String(page).slice(0, 80)
+  };
+  if (seconds > 0) update.activitySeconds = increment(seconds);
+  if (countVisit) update.visitCount = increment(1);
+  return updateDoc(doc(db, "users", userId), update);
 }
 
 export function watchPayment(paymentId, callback) {

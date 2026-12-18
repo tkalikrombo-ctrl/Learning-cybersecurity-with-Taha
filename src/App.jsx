@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   browserLocalPersistence, createUserWithEmailAndPassword, onAuthStateChanged,
-  sendEmailVerification, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword,
+  reload, sendEmailVerification, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword,
   signInWithPopup, signOut
 } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -142,19 +142,16 @@ function AuthForm({ user, onClose, toast, required = false }) {
         }
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await sendEmailVerification(credential.user);
-        await signOut(auth);
-        setMode("login");
         setPassword("");
         setAcceptedTerms(false);
-        setNotice("الحساب اتعمل. افتح رسالة تأكيد البريد، وبعدها ارجع سجّل دخولك.");
+        setNotice("الحساب اتعمل. افتح رسالة تأكيد البريد، وبعد تأكيده ارجع للصفحة واضغط «تحققت من بريدي».");
         return;
       }
       const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
       if (!credential.user.emailVerified) {
         await sendEmailVerification(credential.user);
-        await signOut(auth);
         setPassword("");
-        setNotice("أكد بريدك من رسالة Firebase الأول؛ بعتنالك رابط تأكيد جديد.");
+        setNotice("لسه البريد مش متأكد. بعتنالك رابط تأكيد جديد؛ افتحه وبعدها اضغط «تحققت من بريدي».");
         return;
       }
       toast("تم تسجيل الدخول بالبريد. راجع موافقة شروط المنصة لو دي أول مرة.");
@@ -246,7 +243,19 @@ function EthicsConsentGate({ user, status, error, toast }) {
       <h2 id="verify-email-title">أكد بريدك الإلكتروني</h2>
       <p className="muted">لازم تأكد البريد قبل حفظ التقدم أو فتح الدروس المدفوعة. راجع صندوق الوارد والرسائل غير المرغوب فيها.</p>
       {saveError && <p className="auth-notice" role="status">{saveError}</p>}
-      <div className="hero-actions"><button className="button button-primary" disabled={busy} onClick={resendVerification}>{busy ? "جاري الإرسال..." : "إعادة إرسال رابط التأكيد"}</button><button className="button button-quiet" onClick={() => signOut(auth)}>تسجيل خروج</button></div>
+      <div className="hero-actions">
+        <button className="button button-primary" disabled={busy} onClick={async () => {
+          setBusy(true); setSaveError("");
+          try {
+            await reload(user);
+            if (user.emailVerified) window.location.reload();
+            else setSaveError("لسه التأكيد ما وصلش للحساب. افتح الرابط من بريدك وجرب تاني.");
+          } catch (err) { setSaveError(authMessage(err)); }
+          finally { setBusy(false); }
+        }}>{busy ? "بنتحقق..." : "تحققت من بريدي — كمّل"}</button>
+        <button className="button button-outline" disabled={busy} onClick={resendVerification}>{busy ? "لحظة..." : "إعادة إرسال رابط التأكيد"}</button>
+        <button className="button button-quiet" disabled={busy} onClick={() => signOut(auth)}>تسجيل خروج</button>
+      </div>
     </section>
   </div>;
   return <div className="modal-backdrop consent-backdrop">
